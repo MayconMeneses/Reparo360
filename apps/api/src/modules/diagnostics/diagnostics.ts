@@ -50,7 +50,8 @@ export async function listDiagnostics(db: Db, tenantId: string, orderId: string)
     .select()
     .from(schema.diagnostics)
     .where(and(eq(schema.diagnostics.tenantId, tenantId), eq(schema.diagnostics.workOrderId, orderId)))
-    .orderBy(desc(schema.diagnostics.revision));
+    .orderBy(desc(schema.diagnostics.revision))
+    .limit(200); // histórico: a tela e os documentos usam as revisões mais recentes
   return rows.map(diagnosticDto);
 }
 

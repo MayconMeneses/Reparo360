@@ -8,7 +8,6 @@ export const PERMISSIONS = [
   "team.manage",
   "tenant.settings.write",
   "audit.read",
-  "data.export",
   "customer.create",
   "customer.update",
   "customer.read",
@@ -103,7 +102,7 @@ export function isRestrictedToAssigned(role: TenantRole): boolean {
 }
 
 /** Permissões que exigem autenticação recente (reautenticação). */
-const SENSITIVE: ReadonlySet<Permission> = new Set<Permission>(["team.manage", "data.export"]);
+const SENSITIVE: ReadonlySet<Permission> = new Set<Permission>(["team.manage"]);
 
 export function requiresRecentAuth(permission: Permission): boolean {
   return SENSITIVE.has(permission);

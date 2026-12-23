@@ -16,6 +16,8 @@ const baseEnvSchema = z.object({
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   LOGIN_ACCOUNT_MAX_FAILURES: z.coerce.number().int().positive().default(8),
   PORTAL_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
+  /** Validade do link do consumidor, em dias (P-32). */
+  PORTAL_LINK_TTL_DAYS: z.coerce.number().int().positive().default(30),
   LOG_LEVEL: z.enum(["silent", "fatal", "error", "warn", "info", "debug"]).default("info"),
   /** Envio de e-mail (código da aprovação remota, P-03). Sem isto, só a aprovação presencial existe. */
   SMTP_URL: z.string().min(1).optional(),
@@ -89,7 +91,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     loginRateLimitMax: parsed.LOGIN_RATE_LIMIT_MAX,
     loginAccountMaxFailures: parsed.LOGIN_ACCOUNT_MAX_FAILURES,
     portalRateLimitMax: parsed.PORTAL_RATE_LIMIT_MAX,
-    portalLinkTtlDays: 30,
+    portalLinkTtlDays: parsed.PORTAL_LINK_TTL_DAYS,
     smtpUrl: parsed.SMTP_URL,
     mailFrom: parsed.MAIL_FROM,
     verificationSecret: parsed.VERIFICATION_SECRET,

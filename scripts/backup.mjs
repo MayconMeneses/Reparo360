@@ -29,8 +29,23 @@ const salt = encrypt ? newSalt() : null;
 const key = encrypt ? deriveKey(passphrase, salt) : null;
 
 const stamp = new Date().toISOString().replaceAll(/[:.]/g, "-");
-const dir = resolve(args.out ?? join(root, "backups"), `completo-${dbName}-${stamp}`);
-mkdirSync(dir, { recursive: true });
+const parent = resolve(args.out ?? join(root, "backups"));
+mkdirSync(parent, { recursive: true });
+// Duas execuções no mesmo segundo geram o mesmo nome. Cria com recursive:false e, se a pasta já existir, tenta um
+// sufixo numérico: assim nunca sobrescreve nem falha por colisão.
+const baseName = `completo-${dbName}-${stamp}`;
+let dir = "";
+for (let n = 1; n <= 1000; n += 1) {
+  const candidate = join(parent, n === 1 ? baseName : `${baseName}-${n}`);
+  try {
+    mkdirSync(candidate, { recursive: false });
+    dir = candidate;
+    break;
+  } catch (error) {
+    if (error?.code !== "EEXIST") throw error;
+  }
+}
+if (!dir) throw new Error("não consegui criar uma pasta de backup exclusiva (1000 nomes em uso)");
 
 // 1) Banco
 const dumpPath = join(dir, "banco.dump");

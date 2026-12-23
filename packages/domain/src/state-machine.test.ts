@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DIRECT_ACTIONS, isClosedForChanges, ruleFor, TERMINAL_STATES, TRANSITION_ACTIONS, TRANSITION_RULES, WORK_ORDER_STATES,
+  isClosedForChanges, ruleFor, TERMINAL_STATES, TRANSITION_ACTIONS, TRANSITION_RULES, WORK_ORDER_STATES,
   type WorkOrderState,
 } from "./index.js";
 
@@ -61,14 +61,9 @@ describe("tabela de transições", () => {
 
   it("só o sistema expira orçamento; atendente nunca muda estado pelo endpoint direto", () => {
     expect(ruleFor("expirar_orcamento")?.roles).toEqual([]);
-    for (const action of DIRECT_ACTIONS) expect(ruleFor(action)?.roles, action).not.toContain("atendente");
-  });
-
-  it("ações diretas: diagnóstico, reparo, testes e encerramento; entrega e orçamento têm endpoint próprio", () => {
-    expect(DIRECT_ACTIONS).toEqual(expect.arrayContaining([
-      "iniciar_diagnostico", "cancelar", "peca_disponivel", "novo_defeito", "iniciar_testes", "reprovar_testes", "aprovar_testes", "reabrir_bancada", "encerrar",
-    ]));
-    for (const other of ["entregar", "aprovar_orcamento", "enviar_orcamento", "expirar_orcamento"]) expect(DIRECT_ACTIONS).not.toContain(other);
+    for (const r of TRANSITION_RULES.filter((item) => item.mode === "direct")) {
+      expect(r.roles, r.action).not.toContain("atendente");
+    }
     expect(ruleFor("entregar")?.mode).toBe("delivery");
   });
 

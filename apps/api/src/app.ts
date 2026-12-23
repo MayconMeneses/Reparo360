@@ -93,7 +93,9 @@ export async function buildApp({ config, pool, storage, clock, mailer, logStream
     if (origin && !["GET", "HEAD", "OPTIONS"].includes(request.method)) {
       let sameOrigin = false;
       try {
-        sameOrigin = new URL(origin).host === request.headers.host;
+        // Protocolo + host: atrás de proxy, o Fastify resolve os dois respeitando trustProxy.
+        const parsed = new URL(origin);
+        sameOrigin = parsed.protocol === `${request.protocol}:` && parsed.host === request.host;
       } catch {
         sameOrigin = false;
       }
@@ -149,7 +151,19 @@ export async function buildApp({ config, pool, storage, clock, mailer, logStream
     }
   });
 
-  const deps: AppServices = { config, pool, storage: storage ?? new LocalDiskStorage(config.storageDir), clock: clock ?? (() => new Date()), loginThrottle: new FailureThrottle(config.loginAccountMaxFailures, 15 * 60 * 1000), mailer: mailer ?? createMailer(config), resetThrottle: new FailureThrottle(5, 15 * 60 * 1000, () => (clock ?? (() => new Date()))().getTime()), inviteThrottle: new FailureThrottle(30, 60 * 60 * 1000, () => (clock ?? (() => new Date()))().getTime()) };
+  const now = clock ?? (() => new Date());
+  const deps: AppServices = {
+    config,
+    pool,
+    storage: storage ?? new LocalDiskStorage(config.storageDir),
+    clock: now,
+    loginThrottle: new FailureThrottle(config.loginAccountMaxFailures, 15 * 60 * 1000, () => now().getTime()),
+    /** Confirmação de senha e troca de senha: limite por CONTA, não só por IP. */
+    reauthThrottle: new FailureThrottle(config.loginAccountMaxFailures, 15 * 60 * 1000, () => now().getTime()),
+    mailer: mailer ?? createMailer(config),
+    resetThrottle: new FailureThrottle(5, 15 * 60 * 1000, () => now().getTime()),
+    inviteThrottle: new FailureThrottle(30, 60 * 60 * 1000, () => now().getTime()),
+  };
   if (deps.mailer.enabled && !config.verificationSecret) throw new Error("VERIFICATION_SECRET é obrigatório quando o envio de e-mail está ligado");
   // O link de redefinição/convite é montado só com esta configuração, nunca com o cabeçalho Host da requisição.
   if (deps.mailer.enabled && !config.publicUrl) throw new Error("PUBLIC_URL é obrigatório quando o envio de e-mail está ligado");

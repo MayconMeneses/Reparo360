@@ -2,19 +2,21 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
-import { DataTable, Remote } from "../components/parts";
+import { DataTable, ErrorState, Loading, Remote } from "../components/parts";
 import { CATEGORY_OPTIONS, formatDateTime, formatPhone } from "../format";
 import { Message, SelectField, TextArea, TextField, useAction } from "../ui/form";
 import { useApi } from "../useApi";
+import { usePaged } from "../usePaged";
 
 interface Customer { id: string; name: string; phone: string; email: string | null; notes: string | null; createdAt: string }
 interface Device { id: string; category: string; brand: string; model: string; color: string | null; serialNumber: string | null; imei: string | null }
+const selectCustomers = (data: { customers: Customer[] }) => data.customers;
 
 export function CustomersPage() {
   const { can } = useAuth();
   const [term, setTerm] = useState("");
   const [applied, setApplied] = useState("");
-  const state = useApi<{ customers: Customer[] }>(`/customers?limit=50${applied ? `&q=${encodeURIComponent(applied)}` : ""}`);
+  const state = usePaged(`/customers${applied ? `?q=${encodeURIComponent(applied)}` : ""}`, selectCustomers);
   return (
     <>
       <h1>Clientes</h1>
@@ -23,11 +25,11 @@ export function CustomersPage() {
         <button type="submit">Buscar</button>
         {can("customer.create") ? <Link className="button primary" to="/clientes/novo" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>Novo cliente</Link> : null}
       </form>
-      <Remote state={state} onRetry={state.reload}>
-        {({ customers }) => (
+      {state.loading ? <Loading /> : state.error && state.items.length === 0 ? <ErrorState message={state.error} onRetry={state.reload} /> : (
+        <>
           <DataTable
             caption="Clientes cadastrados"
-            rows={customers}
+            rows={state.items}
             rowKey={(r) => r.id}
             empty={applied ? "Nenhum cliente encontrado para essa busca." : "Nenhum cliente cadastrado."}
             columns={[
@@ -37,8 +39,10 @@ export function CustomersPage() {
               { header: "Cadastro", render: (r) => formatDateTime(r.createdAt) },
             ]}
           />
-        )}
-      </Remote>
+          {state.error ? <p role="alert" className="error">{state.error}</p> : null}
+          {state.hasMore ? <p><button type="button" disabled={state.loadingMore} onClick={state.loadMore}>{state.loadingMore ? "Carregando…" : "Carregar mais"}</button></p> : null}
+        </>
+      )}
     </>
   );
 }
@@ -51,6 +55,11 @@ export function CustomerNewPage() {
   const [notes, setNotes] = useState("");
   const [candidates, setCandidates] = useState<Array<{ id: string; name: string }>>([]);
   const { run, busy, message } = useAction();
+
+  // Depois de "possível duplicidade", mudar qualquer dado do cadastro invalida a checagem anterior.
+  const changeName = (value: string) => { setName(value); setCandidates([]); };
+  const changePhone = (value: string) => { setPhone(value); setCandidates([]); };
+  const changeEmail = (value: string) => { setEmail(value); setCandidates([]); };
 
   async function submit(event: FormEvent, confirmDuplicate = false) {
     event.preventDefault();
@@ -66,9 +75,9 @@ export function CustomerNewPage() {
       <p><Link to="/clientes">← Voltar para os clientes</Link></p>
       <h1>Novo cliente</h1>
       <form onSubmit={(e) => void submit(e)} className="card" style={{ maxWidth: 520 }}>
-        <TextField label="Nome" value={name} onChange={setName} required autoComplete="name" />
-        <TextField label="Telefone com DDD" value={phone} onChange={setPhone} required inputMode="tel" autoComplete="tel" hint="Ex.: (85) 99999-1234" />
-        <TextField label="E-mail (opcional)" value={email} onChange={setEmail} type="email" autoComplete="email" />
+        <TextField label="Nome" value={name} onChange={changeName} required autoComplete="name" />
+        <TextField label="Telefone com DDD" value={phone} onChange={changePhone} required inputMode="tel" autoComplete="tel" hint="Ex.: (85) 99999-1234" />
+        <TextField label="E-mail (opcional)" value={email} onChange={changeEmail} type="email" autoComplete="email" />
         <TextArea label="Observações (opcional)" value={notes} onChange={setNotes} />
         <Message message={message} />
         {candidates.length > 0 ? (

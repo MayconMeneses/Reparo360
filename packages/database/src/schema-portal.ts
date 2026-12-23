@@ -2,7 +2,7 @@
 import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt } from "./columns.js";
-import { users } from "./schema.js";
+import { memberships, users } from "./schema.js";
 import { quoteVersions } from "./schema-quotes.js";
 import { workOrders } from "./schema-workflow.js";
 
@@ -24,6 +24,7 @@ export const customerAccessGrants = pgTable(
   },
   (t) => [
     foreignKey({ name: "grants_work_order_fk", columns: [t.tenantId, t.workOrderId], foreignColumns: [workOrders.tenantId, workOrders.id] }),
+    foreignKey({ name: "grants_created_by_membership_fk", columns: [t.tenantId, t.createdBy], foreignColumns: [memberships.tenantId, memberships.userId] }),
     uniqueIndex("grants_one_active_per_order").on(t.tenantId, t.workOrderId).where(sql`${t.revokedAt} is null`),
     index("grants_order_idx").on(t.tenantId, t.workOrderId),
     unique("grants_tenant_id_unique").on(t.tenantId, t.id),
@@ -51,7 +52,9 @@ export const customerVerifications = pgTable(
     foreignKey({ name: "verifications_grant_fk", columns: [t.tenantId, t.grantId], foreignColumns: [customerAccessGrants.tenantId, customerAccessGrants.id] }),
     foreignKey({ name: "verifications_quote_fk", columns: [t.tenantId, t.quoteVersionId], foreignColumns: [quoteVersions.tenantId, quoteVersions.id] }),
     unique("verifications_tenant_id_unique").on(t.tenantId, t.id),
+    unique("verifications_tenant_version_id_unique").on(t.tenantId, t.quoteVersionId, t.id),
     index("verifications_grant_idx").on(t.tenantId, t.grantId, t.createdAt),
+    index("verifications_quote_version_idx").on(t.quoteVersionId),
     check("verifications_attempts_ck", sql`${t.attempts} >= 0`),
   ],
 );

@@ -8,12 +8,12 @@ import { HttpError } from "../../http-error.js";
 import type { AppServices } from "../../services.js";
 import type { RequestMeta } from "../identity/auth.service.js";
 import { addEvent, loadOrderForActor, lockOrderById } from "../work-orders/access.js";
+import { ctxOf } from "../shared/context.js";
 import { detectType } from "./signature.js";
 
 export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_ORDER = 20;
 
-const ctxOf = (auth: AuthContext) => ({ tenantId: auth.tenantId, userId: auth.userId });
 /** RN-007: OS encerrada ou cancelada é imutável, anexos inclusive. */
 function assertOrderOpen(state: string): void {
   if (TERMINAL_STATES.includes(state as WorkOrderState)) {
@@ -100,22 +100,42 @@ export async function downloadAttachment(deps: AppServices, auth: AuthContext, a
     // A autorização é a da OS dona do anexo (técnico: só se atribuída a ele).
     try {
       await loadOrderForActor(db, auth, row.workOrderId);
-    } catch {
-      throw attachmentNotFound();
+    } catch (error) {
+      // Só a recusa esperada vira "anexo não encontrado"; falha de banco não pode ser mascarada.
+      if (error instanceof HttpError) throw attachmentNotFound();
+      throw error;
     }
-    await recordAudit(db, {
+    return row;
+  });
+  let data: Buffer;
+  try {
+    data = await deps.storage.get(found.storageKey);
+  } catch (error) {
+    await withContext(deps.pool, ctxOf(auth), (db) =>
+      recordAudit(db, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        action: "attachment_download_failed",
+        targetType: "attachment",
+        targetId: found.id,
+        outcome: "negado",
+        correlationId: meta.correlationId,
+        ip: meta.ip,
+      }));
+    throw error;
+  }
+  // Só depois de o arquivo ser lido de fato.
+  await withContext(deps.pool, ctxOf(auth), (db) =>
+    recordAudit(db, {
       tenantId: auth.tenantId,
       actorUserId: auth.userId,
       action: "attachment_downloaded",
       targetType: "attachment",
-      targetId: row.id,
+      targetId: found.id,
       outcome: "ok",
       correlationId: meta.correlationId,
       ip: meta.ip,
-    });
-    return row;
-  });
-  const data = await deps.storage.get(found.storageKey);
+    }));
   return { data, contentType: found.contentType as AttachmentType };
 }
 

@@ -3,7 +3,7 @@ import { requireContext } from "../../request-helpers.js";
 import type { AppServices } from "../../services.js";
 import { requireAuth } from "../../session-guard.js";
 import { createDevice, listDevices, updateDevice } from "./devices.service.js";
-import { createDeviceBody, customerDevicesParams, deviceParams, updateDeviceBody } from "./schemas.js";
+import { createDeviceBody, customerDevicesParams, deviceParams, listDevicesQuery, updateDeviceBody } from "./schemas.js";
 
 export function deviceRoutes(deps: AppServices) {
   return async function register(app: FastifyInstance): Promise<void> {
@@ -15,7 +15,8 @@ export function deviceRoutes(deps: AppServices) {
 
     app.get("/customers/:customerId/devices", { preHandler: requireAuth(deps, { permission: "device.read" }) }, async (request) => {
       const { customerId } = customerDevicesParams.parse(request.params);
-      return { devices: await listDevices(deps, requireContext(request), customerId) };
+      const query = listDevicesQuery.parse(request.query);
+      return { devices: await listDevices(deps, requireContext(request), customerId, query) };
     });
 
     app.patch("/devices/:deviceId", { preHandler: requireAuth(deps, { permission: "device.update" }) }, async (request) => {

@@ -1,11 +1,11 @@
 /* global fetch */
 // Dados FICTÍCIOS de demonstração, criados só pela API (as mesmas regras e permissões do sistema).
-// Uso: DEMO_EMAIL=... DEMO_PASSWORD=... [BASE_URL=http://localhost:4310] node scripts/demo-seed.mjs
+// Uso: DEMO_EMAIL=... DEMO_PASSWORD=... [BASE_URL=http://localhost:3000] node scripts/demo-seed.mjs
 // A conta é a do proprietário de uma assistência nova (veja "Demonstração" no README). Nada é gravado em arquivo;
 // a senha do técnico de demonstração é aleatória e só existe durante a execução.
 import { randomBytes } from "node:crypto";
 
-const base = (process.env.BASE_URL ?? "http://localhost:4310").replace(/\/$/, "");
+const base = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const email = process.env.DEMO_EMAIL;
 const password = process.env.DEMO_PASSWORD;
 if (!email || !password) {

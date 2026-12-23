@@ -5,6 +5,7 @@ import type { WorkOrderRow } from "./access.js";
 /** Reparo, testes, entrega e origem de uma OS, para o detalhe. `restricted` oculta dados da retirada. */
 export async function loadBenchData(db: Db, order: WorkOrderRow, restricted: boolean) {
   const tenantId = order.tenantId;
+  const MAX_HISTORY = 200;
 
   const repairs = await db
     .select({
@@ -19,13 +20,20 @@ export async function loadBenchData(db: Db, order: WorkOrderRow, restricted: boo
     })
     .from(schema.repairTasks)
     .where(and(eq(schema.repairTasks.tenantId, tenantId), eq(schema.repairTasks.workOrderId, order.id)))
-    .orderBy(desc(schema.repairTasks.createdAt), desc(schema.repairTasks.id));
+    .orderBy(desc(schema.repairTasks.createdAt), desc(schema.repairTasks.id))
+    .limit(MAX_HISTORY);
 
+  // Só o ciclo de testes atual: a unicidade passou a incluir o ciclo, então a rodada sozinha se repete.
   const checks = await db
     .select()
     .from(schema.testChecks)
-    .where(and(eq(schema.testChecks.tenantId, tenantId), eq(schema.testChecks.workOrderId, order.id)))
-    .orderBy(asc(schema.testChecks.round), asc(schema.testChecks.item));
+    .where(and(
+      eq(schema.testChecks.tenantId, tenantId),
+      eq(schema.testChecks.workOrderId, order.id),
+      eq(schema.testChecks.cycle, order.testCycle),
+    ))
+    .orderBy(desc(schema.testChecks.round), asc(schema.testChecks.item))
+    .limit(MAX_HISTORY);
   const rounds = new Map<number, { round: number; cycle: number; recordedBy: string; createdAt: Date; results: Array<{ item: string; result: string; note: string | null }> }>();
   for (const check of checks) {
     const entry = rounds.get(check.round) ?? { round: check.round, cycle: check.cycle, recordedBy: check.recordedBy, createdAt: check.createdAt, results: [] };
@@ -53,7 +61,7 @@ export async function loadBenchData(db: Db, order: WorkOrderRow, restricted: boo
 
   return {
     repairs,
-    testRounds: [...rounds.values()].reverse(),
+    testRounds: [...rounds.values()],
     delivery: delivery
       ? {
           pickedUpByName: delivery.pickedUpByName,

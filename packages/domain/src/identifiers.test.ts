@@ -29,6 +29,16 @@ describe("protocolo", () => {
   it("formata com 6 dígitos", () => {
     expect(formatProtocol(2026, 123)).toBe("2026-000123");
     expect(formatProtocol(2026, 1)).toBe("2026-000001");
+    expect(formatProtocol(2026, 999999)).toBe("2026-999999");
+  });
+
+  it("rejeita ano fora de 4 dígitos e sequência fora de 1..999999", () => {
+    for (const [year, sequence] of [[26, 1], [20265, 1], [2026.5, 1], [Number.NaN, 1]] as const) {
+      expect(() => formatProtocol(year, sequence), `${year}/${sequence}`).toThrow(RangeError);
+    }
+    for (const sequence of [0, -1, 1_000_000, 1.5, Number.NaN]) {
+      expect(() => formatProtocol(2026, sequence), String(sequence)).toThrow(RangeError);
+    }
   });
 
   it("usa o ano de São Paulo na virada: 31/12 às 22h BRT já é janeiro em UTC", () => {

@@ -145,8 +145,9 @@ describe("isolamento entre Assistência A e B", () => {
     expect(byHash.map((s) => s.tenantId)).toEqual([f.tenantA]);
     const wrong = await withContext(pools.app, { sessionHash: "inexistente" }, (db) => db.select().from(schema.sessions));
     expect(wrong).toHaveLength(0);
-    const fromA = await withContext(pools.app, { tenantId: f.tenantA }, (db) => db.select().from(schema.sessions));
+    const fromA = await withContext(pools.app, { tenantId: f.tenantA, userId: f.userA }, (db) => db.select().from(schema.sessions));
     expect(fromA.every((s) => s.tenantId === f.tenantA)).toBe(true);
+    expect(fromA.every((s) => s.userId === f.userA)).toBe(true);
   });
 });
 

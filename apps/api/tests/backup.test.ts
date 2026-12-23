@@ -110,7 +110,6 @@ describe("backup completo (banco + anexos)", () => {
   it("o backup nunca sobrescreve: duas execuções geram pastas diferentes", async () => {
     await twoAttachments();
     const a = folderOf(backup().out);
-    await new Promise((r) => setTimeout(r, 1100));
     const b = folderOf(backup().out);
     expect(a).not.toBe(b);
   }, 120_000);

@@ -54,10 +54,26 @@ describe("limite de desconto por papel (P-10)", () => {
     expect(discountAllowed("gerente", 999, 99)).toBe(true);
     expect(discountAllowed("gerente", 999, 100)).toBe(false);
   });
+
+  it("recusa por conta própria subtotal ou desconto inválidos", () => {
+    const invalid: Array<[number, number]> = [
+      [-1, 0], [Number.NaN, 0], [10000.5, 0], [Number.POSITIVE_INFINITY, 0],
+      [10000, -1], [10000, 10001], [10000, 0.5], [10000, Number.NaN], [10000, Number.POSITIVE_INFINITY],
+    ];
+    for (const [subtotal, discount] of invalid) {
+      expect(discountAllowed("proprietario", subtotal, discount), `${subtotal}/${discount}`).toBe(false);
+    }
+  });
 });
 
 describe("addDays", () => {
   it("soma dias corridos", () => {
     expect(addDays(new Date("2026-10-30T12:00:00Z"), 7).toISOString()).toBe("2026-11-06T12:00:00.000Z");
+  });
+
+  it("preserva o horário de parede ao virar o mês", () => {
+    const next = addDays(new Date(2026, 0, 31, 9, 30), 1);
+    expect([next.getFullYear(), next.getMonth(), next.getDate(), next.getHours(), next.getMinutes()])
+      .toEqual([2026, 1, 1, 9, 30]);
   });
 });

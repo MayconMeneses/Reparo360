@@ -6,13 +6,14 @@ import { z } from "zod";
 import { requireContext } from "../../request-helpers.js";
 import type { AppServices } from "../../services.js";
 import { requireAuth } from "../../session-guard.js";
+import { devicesPagination } from "../devices/schemas.js";
 import { escapeLike, pagination } from "../shared/query.js";
 import { visibleToActor } from "../work-orders/access.js";
 
 const devicesQuery = z.strictObject({
   q: z.string().trim().min(1).max(80).optional(),
   category: z.enum(DEVICE_CATEGORIES).optional(),
-  ...pagination,
+  ...devicesPagination,
 });
 
 const quotesQuery = z.strictObject({
@@ -38,7 +39,13 @@ export function listRoutes(deps: AppServices) {
           .where(and(
             eq(schema.devices.tenantId, auth.tenantId),
             query.category ? eq(schema.devices.category, query.category) : undefined,
-            term ? or(ilike(schema.devices.brand, term), ilike(schema.devices.model, term), ilike(schema.devices.serialNumber, term), ilike(schema.customers.name, term)) : undefined,
+            term ? or(
+              ilike(schema.devices.brand, term),
+              ilike(schema.devices.model, term),
+              ilike(schema.devices.serialNumber, term),
+              ilike(schema.devices.imei, term),
+              ilike(schema.customers.name, term),
+            ) : undefined,
           ))
           .orderBy(desc(schema.devices.createdAt), desc(schema.devices.id))
           .limit(query.limit)

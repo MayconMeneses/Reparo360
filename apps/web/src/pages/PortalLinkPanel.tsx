@@ -55,7 +55,7 @@ export function PortalLinkPanel({ orderId, closed }: { orderId: string; closed: 
   return (
     <section className="card" aria-labelledby="h-portal" style={{ marginTop: 16 }}>
       <h2 id="h-portal">Link para o cliente acompanhar</h2>
-      <p className="muted">O cliente vê a situação, a linha do tempo e o orçamento. Não vê dados internos nem decide pelo link.</p>
+      <p className="muted">O cliente vê a situação, a linha do tempo e o orçamento. Não vê dados internos. Quando há orçamento enviado, e-mail cadastrado e envio de e-mail ativo, ele também pode aprovar ou recusar pelo próprio link, usando o código enviado ao e-mail dele.</p>
       {closed ? <p className="muted">Esta OS está encerrada: não é possível gerar novo link.</p> : (
         <div className="actions">
           <button type="button" className="primary" onClick={() => void generate()} disabled={busy}>{link ? "Gerar outro link (revoga o atual)" : "Gerar link"}</button>

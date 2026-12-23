@@ -1,4 +1,4 @@
-export interface QuoteItem { kind: "peca" | "servico"; description: string; quantity: number; unitPriceCents: number }
+export interface QuoteItem { position: number; kind: "peca" | "servico"; description: string; quantity: number; unitPriceCents: number }
 
 export interface Quote {
   id: string;
@@ -24,8 +24,6 @@ export interface OrderDetail {
   reportedDefect: string;
   technicianId: string | null;
   version: number;
-  repairCycle: number;
-  testCycle: number;
   createdAt: string;
   customer: { id: string; name: string; phone?: string; email?: string | null } | null;
   device: { id: string; category: string; brand: string; model: string; color: string | null; serialNumber: string | null; imei: string | null } | null;

@@ -30,7 +30,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   if (response.status === 204) return undefined as T;
   const data = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string; details?: unknown } } | null;
   if (!response.ok) {
-    if (response.status === 401 && onUnauthorized) onUnauthorized();
+    // Só a sessão ausente/expirada derruba o login. Senha incorreta (reauth, troca de senha) é erro de formulário.
+    if (response.status === 401 && data?.error?.code === "NAO_AUTENTICADO" && onUnauthorized) onUnauthorized();
     throw new ApiError(response.status, data?.error?.code ?? "ERRO", data?.error?.message ?? "Não foi possível concluir a operação.", data?.error?.details);
   }
   return data as T;
@@ -43,7 +44,7 @@ export async function apiUpload<T>(path: string, file: File): Promise<T> {
   const response = await fetch(`/api/v1${path}`, { method: "POST", headers, body: file, credentials: "same-origin" });
   const data = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
   if (!response.ok) {
-    if (response.status === 401 && onUnauthorized) onUnauthorized();
+    if (response.status === 401 && data?.error?.code === "NAO_AUTENTICADO" && onUnauthorized) onUnauthorized();
     throw new ApiError(response.status, data?.error?.code ?? "ERRO", data?.error?.message ?? "Não foi possível enviar o arquivo.");
   }
   return data as T;

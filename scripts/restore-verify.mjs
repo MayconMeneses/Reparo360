@@ -14,7 +14,15 @@ if (!folder || !existsSync(join(folder, "manifesto.json"))) {
   process.exit(2);
 }
 const manifest = JSON.parse(readFileSync(join(folder, "manifesto.json"), "utf8"));
-const SCRATCH = "reparo360_restore_verify";
+// Nome único por execução: duas verificações simultâneas (ou uma execução anterior interrompida) não disputam o
+// mesmo banco descartável, e o DROP do fim só pode apagar o banco que esta execução criou.
+const SCRATCH = `r360_verifica_${process.pid}_${Date.now().toString(36)}`;
+let scratchCreated = false;
+const dropScratch = () => {
+  if (!scratchCreated) return;
+  psql("postgres", `DROP DATABASE IF EXISTS "${SCRATCH}"`);
+  scratchCreated = false;
+};
 const problems = [];
 let key = null;
 
@@ -63,8 +71,8 @@ try {
   }
 
   if (problems.length === 0) {
-    psql("postgres", `DROP DATABASE IF EXISTS ${SCRATCH}`);
-    psql("postgres", `CREATE DATABASE ${SCRATCH}`);
+    psql("postgres", `CREATE DATABASE "${SCRATCH}"`);
+    scratchCreated = true;
     try {
       const input = openSync(dumpPath, "r");
       const restore = compose(["pg_restore", "-U", "postgres", "-d", SCRATCH, "--no-owner", "--exit-on-error"], [input, "pipe", "pipe"]);
@@ -76,7 +84,7 @@ try {
         for (const row of attachmentRows(SCRATCH)) if (!present.has(row.key)) problems.push(`anexo do banco restaurado sem arquivo: ${row.key}`);
       }
     } finally {
-      psql("postgres", `DROP DATABASE IF EXISTS ${SCRATCH}`);
+      dropScratch();
     }
   }
 } finally {

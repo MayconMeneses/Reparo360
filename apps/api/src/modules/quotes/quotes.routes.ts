@@ -52,6 +52,6 @@ export function quoteRoutes(deps: AppServices) {
 
     // Rota estática: varre a empresa e expira orçamentos vencidos (sem agendador, ver relatório).
     app.post("/quotes/expire-due", { preHandler: requireAuth(deps, { permission: "quote.manage" }) }, async (request) =>
-      expireDueQuotes(deps, requireContext(request)));
+      expireDueQuotes(deps, requireContext(request), request.log));
   };
 }

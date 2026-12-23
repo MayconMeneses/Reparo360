@@ -23,8 +23,10 @@ export async function lockOrderAndQuote(db: Db, auth: AuthContext, quoteId: stri
   let order: WorkOrderRow;
   try {
     order = await loadOrderForActor(db, auth, peek.workOrderId, true);
-  } catch {
-    throw quoteNotFound();
+  } catch (error) {
+    // Só a recusa esperada (OS inexistente/fora do escopo) vira "orçamento não encontrado".
+    if (error instanceof HttpError) throw quoteNotFound();
+    throw error;
   }
   const [quote] = await db
     .select()

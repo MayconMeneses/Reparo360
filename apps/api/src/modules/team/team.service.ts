@@ -9,7 +9,8 @@ import { hashPassword } from "../../security/password.js";
 import { hashToken, newToken } from "../../security/tokens.js";
 import type { AppServices } from "../../services.js";
 import type { AuthServiceDeps, RequestMeta } from "../identity/auth.service.js";
-import { INVITE_TTL_MS, passwordLink, sendLater, type MailLog } from "../identity/password-reset.js";
+import { INVITE_TTL_MS, passwordLink, type MailLog } from "../identity/password-reset.js";
+import { ctxOf } from "../shared/context.js";
 
 export interface TeamMember {
   userId: string;
@@ -23,7 +24,7 @@ const forbidden = () => new HttpError(403, "PERMISSAO_NEGADA", "Você não tem p
 const memberNotFound = () => new HttpError(404, "MEMBRO_NAO_ENCONTRADO", "Membro não encontrado.");
 
 export async function listMembers(deps: AuthServiceDeps, auth: AuthContext): Promise<TeamMember[]> {
-  const rows = await withContext(deps.pool, { tenantId: auth.tenantId, userId: auth.userId }, (db) =>
+  const rows = await withContext(deps.pool, ctxOf(auth), (db) =>
     db
       .select({
         userId: schema.users.id,
@@ -49,10 +50,26 @@ export interface CreateMemberInput {
   role: TenantRole;
 }
 
+const inviteMail = (deps: AppServices, to: string, name: string, tenantName: string, role: string, token: string) => ({
+  to,
+  subject: `Convite para ${tenantName || "a assistência"} — Reparo360`,
+  text: `Olá, ${name}.\n\nVocê foi convidado(a) para a equipe de ${tenantName || "uma assistência"} como ${role}. Para definir a sua senha e entrar, abra o link (vale por ${INVITE_TTL_MS / 3_600_000} horas e só pode ser usado uma vez):\n\n${passwordLink(deps, token)}\n\nSe não esperava este convite, ignore a mensagem.`,
+});
+
+/** O envio faz parte do convite: se falhar, o chamador precisa saber para tentar de novo (novo token). */
+async function sendInvite(deps: AppServices, mail: { to: string; subject: string; text: string }): Promise<void> {
+  try {
+    await deps.mailer.send(mail);
+  } catch {
+    throw new HttpError(502, "ENVIO_DE_EMAIL_FALHOU", "O convite foi registrado, mas o e-mail não pôde ser enviado. Tente novamente para gerar um novo link.");
+  }
+}
+
 /**
  * Cria a conta do novo membro: com senha inicial definida por quem cadastra, OU por convite por e-mail
  * (conta nasce travada com senha aleatória que ninguém conhece; o link do e-mail é o único caminho).
  * Se o e-mail já existe no sistema, a resposta é a mesma de sempre (409): ninguém recebe link por iniciativa de outra assistência.
+ * Exceção: convite ainda pendente NESTA empresa é reenviado com um token novo (o anterior pode ter ficado sem e-mail).
  */
 export async function createMember(deps: AppServices, auth: AuthContext, input: CreateMemberInput, meta: RequestMeta, log: MailLog) {
   if (!canManageMember(auth.role, input.role, input.role)) throw forbidden();
@@ -71,9 +88,10 @@ export async function createMember(deps: AppServices, auth: AuthContext, input: 
   const token = invite ? newToken() : null;
   let tenantName = "";
   try {
-    await withContext(deps.pool, { tenantId: auth.tenantId, userId: auth.userId }, async (db) => {
+    await withContext(deps.pool, ctxOf(auth), async (db) => {
       await db.insert(schema.users).values({ id: userId, email: input.email, name: input.name, passwordHash, mustChangePassword: invite });
-      await db.insert(schema.memberships).values({ tenantId: auth.tenantId, userId, role: input.role });
+      // Convite só vira operacional depois do aceite (definição da senha).
+      await db.insert(schema.memberships).values({ tenantId: auth.tenantId, userId, role: input.role, status: invite ? "pendente" : "ativo" });
       if (token) {
         const now = deps.clock();
         const [tenant] = await db.select({ name: schema.tenants.name }).from(schema.tenants).where(eq(schema.tenants.id, auth.tenantId)).limit(1);
@@ -99,29 +117,53 @@ export async function createMember(deps: AppServices, auth: AuthContext, input: 
     // Cadastro com senha inicial: quem cadastra escolheu a senha e vê o resultado, então o 409 continua.
     if (!invite) throw new HttpError(409, "EMAIL_JA_CADASTRADO", "Este e-mail já está cadastrado.");
     // Convite: a resposta é a MESMA exista ou não conta com esse e-mail (senão uma assistência descobriria quem tem conta em outra).
-    // Quem já tem conta recebe um aviso, sem link e sem entrar na equipe; a auditoria também é igual nos dois casos.
-    const name = await withContext(deps.pool, { tenantId: auth.tenantId, userId: auth.userId }, async (db) => {
+    const existing = await withContext(deps.pool, ctxOf(auth), async (db) => {
       const [tenant] = await db.select({ name: schema.tenants.name }).from(schema.tenants).where(eq(schema.tenants.id, auth.tenantId)).limit(1);
+      const [user] = await db.select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(eq(schema.users.email, input.email)).limit(1);
+      const [member] = user
+        ? await db
+            .select({ status: schema.memberships.status, role: schema.memberships.role })
+            .from(schema.memberships)
+            .where(and(eq(schema.memberships.tenantId, auth.tenantId), eq(schema.memberships.userId, user.id)))
+            .limit(1)
+        : [];
+      // Convite pendente desta mesma empresa: emite um token novo (o antigo pode ter ficado sem e-mail).
+      let reissued: { token: string; name: string; role: string } | null = null;
+      if (user && member?.status === "pendente") {
+        const fresh = newToken();
+        const now = deps.clock();
+        const issued = await db.execute<{ pw_token_invite: boolean }>(
+          sql`SELECT pw_token_invite(${user.id}::uuid, ${hashToken(fresh)}, ${new Date(now.getTime() + INVITE_TTL_MS).toISOString()}::timestamptz, ${now.toISOString()}::timestamptz)`);
+        if (issued.rows[0]?.pw_token_invite) reissued = { token: fresh, name: user.name, role: member.role };
+      }
       await recordAudit(db, {
         tenantId: auth.tenantId, actorUserId: auth.userId, action: "team_member_invited", targetType: "user",
         outcome: "ok", correlationId: meta.correlationId, ip: meta.ip,
       });
-      return tenant?.name ?? "";
+      return { tenantName: tenant?.name ?? "", reissued };
     });
-    sendLater(deps, log, {
-      to: input.email,
-      subject: "Convite para uma equipe — Reparo360",
-      text: `Olá.\n\nA assistência ${name || "uma assistência"} tentou convidar este e-mail para a equipe no Reparo360, mas ele já tem uma conta. Nenhuma alteração foi feita na sua conta. Se quiser participar dessa equipe, combine com a assistência por outro meio.\n\nSe não esperava este aviso, ignore a mensagem.`,
-    });
+
+    if (existing.reissued) {
+      await sendInvite(deps, inviteMail(deps, input.email, existing.reissued.name, existing.tenantName, existing.reissued.role, existing.reissued.token));
+      return { userId: null };
+    }
+
+    // Quem já tem conta recebe um aviso, sem link e sem entrar na equipe.
+    try {
+      await deps.mailer.send({
+        to: input.email,
+        subject: "Convite para uma equipe — Reparo360",
+        text: `Olá.\n\nA assistência ${existing.tenantName || "uma assistência"} tentou convidar este e-mail para a equipe no Reparo360, mas ele já tem uma conta. Nenhuma alteração foi feita na sua conta. Se quiser participar dessa equipe, combine com a assistência por outro meio.\n\nSe não esperava este aviso, ignore a mensagem.`,
+      });
+    } catch {
+      // O aviso não muda o resultado do pedido; fica registrado sem e-mail nem token.
+      log.error({ code: "ENVIO_DE_EMAIL_FALHOU" }, "falha ao enviar aviso de convite");
+    }
     return { userId: null };
   }
   // O token só existe aqui e no e-mail: nunca volta na resposta da API.
   if (token) {
-    sendLater(deps, log, {
-      to: input.email,
-      subject: `Convite para ${tenantName || "a assistência"} — Reparo360`,
-      text: `Olá, ${input.name}.\n\nVocê foi convidado(a) para a equipe de ${tenantName || "uma assistência"} como ${input.role}. Para definir a sua senha e entrar, abra o link (vale por ${INVITE_TTL_MS / 3_600_000} horas e só pode ser usado uma vez):\n\n${passwordLink(deps, token)}\n\nSe não esperava este convite, ignore a mensagem.`,
-    });
+    await sendInvite(deps, inviteMail(deps, input.email, input.name, tenantName, input.role, token));
   }
   return { userId: invite ? null : userId };
 }
@@ -141,8 +183,15 @@ export async function updateMember(
   if (targetUserId === auth.userId) {
     throw new HttpError(422, "NAO_PODE_ALTERAR_A_SI_MESMO", "Você não pode alterar o próprio vínculo.");
   }
-  await withContext(deps.pool, { tenantId: auth.tenantId, userId: auth.userId }, async (db) => {
-    // Linha bloqueada para que duas alterações simultâneas não furem a regra do último proprietário.
+  await withContext(deps.pool, ctxOf(auth), async (db) => {
+    // Ordem fixa de travas: TODOS os proprietários (por id) e depois a linha do alvo.
+    // Travar o alvo primeiro faria dois rebaixamentos cruzados esperarem em ciclos diferentes (deadlock).
+    const owners = await db
+      .select({ id: schema.memberships.id, status: schema.memberships.status })
+      .from(schema.memberships)
+      .where(and(eq(schema.memberships.tenantId, auth.tenantId), eq(schema.memberships.role, "proprietario")))
+      .orderBy(schema.memberships.id)
+      .for("update");
     const [target] = await db
       .select()
       .from(schema.memberships)
@@ -158,14 +207,7 @@ export async function updateMember(
     const newStatus = input.status ?? target.status;
     const stillActiveOwner = newRole === "proprietario" && newStatus === "ativo";
     if (targetRole === "proprietario" && target.status === "ativo" && !stillActiveOwner) {
-      // Trava todas as linhas de proprietário (em ordem fixa, sem deadlock) antes de contar:
-      // senão dois proprietários rebaixando um ao outro veriam "2 ativos" e ambos passariam.
-      const owners = await db
-        .select({ id: schema.memberships.id, status: schema.memberships.status })
-        .from(schema.memberships)
-        .where(and(eq(schema.memberships.tenantId, auth.tenantId), eq(schema.memberships.role, "proprietario")))
-        .orderBy(schema.memberships.id)
-        .for("update");
+      // A contagem usa as linhas já travadas: dois proprietários rebaixando um ao outro não podem passar juntos.
       if (owners.filter((owner) => owner.status === "ativo").length <= 1) {
         throw new HttpError(422, "ULTIMO_PROPRIETARIO", "A assistência precisa de ao menos um proprietário ativo.");
       }

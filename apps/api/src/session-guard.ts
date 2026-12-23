@@ -11,9 +11,11 @@ import { hashToken, safeEqual } from "./security/tokens.js";
 export interface GuardDeps {
   config: Config;
   pool: pg.Pool;
+  /** Relógio injetável: expiração de sessão e janela de autenticação recente. */
+  clock?: () => Date;
 }
 
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+export const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const LAST_SEEN_REFRESH_MS = 60_000;
 
 export function sessionCookieName(config: Config): string {
@@ -32,7 +34,7 @@ async function resolveSession(deps: GuardDeps, request: FastifyRequest): Promise
     const rows = await db.select().from(schema.sessions).where(eq(schema.sessions.tokenHash, sessionHash)).limit(1);
     return rows[0];
   });
-  const now = Date.now();
+  const now = (deps.clock?.() ?? new Date()).getTime();
   if (
     !session ||
     session.revokedAt ||
@@ -76,7 +78,10 @@ async function resolveSession(deps: GuardDeps, request: FastifyRequest): Promise
  * Cria o preHandler que autentica, valida CSRF em métodos mutáveis e aplica a
  * permissão exigida. A decisão é sempre do servidor; o frontend só reflete.
  */
-export function requireAuth(deps: GuardDeps, options: { permission?: Permission; allowTemporaryPassword?: boolean } = {}) {
+export function requireAuth(
+  deps: GuardDeps,
+  options: { permission?: Permission; permissions?: readonly Permission[]; allowTemporaryPassword?: boolean } = {},
+) {
   return async function guard(request: FastifyRequest): Promise<void> {
     const auth = await resolveSession(deps, request);
 
@@ -91,12 +96,12 @@ export function requireAuth(deps: GuardDeps, options: { permission?: Permission;
     if (auth.mustChangePassword && !options.allowTemporaryPassword) {
       throw new HttpError(403, "TROCA_DE_SENHA_OBRIGATORIA", "Defina uma nova senha para continuar.");
     }
-    const { permission } = options;
-    if (permission) {
+    const permissions = options.permissions ?? (options.permission ? [options.permission] : []);
+    for (const permission of permissions) {
       if (!hasPermission(auth.role, permission)) {
         throw new HttpError(403, "PERMISSAO_NEGADA", "Você não tem permissão para esta ação.");
       }
-      if (requiresRecentAuth(permission) && Date.now() - auth.lastAuthAt.getTime() > deps.config.recentAuthMs) {
+      if (requiresRecentAuth(permission) && (deps.clock?.() ?? new Date()).getTime() - auth.lastAuthAt.getTime() > deps.config.recentAuthMs) {
         throw new HttpError(403, "REAUTENTICACAO_NECESSARIA", "Confirme sua senha para continuar.");
       }
     }

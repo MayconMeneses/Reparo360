@@ -14,13 +14,15 @@ export function TenantsPanel({ onSessionLost }: { onSessionLost: () => void }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoadError(null);
     try {
       setTenants((await masterApi<{ tenants: TenantRow[] }>("/tenants")).tenants);
     } catch (error) {
       if (error instanceof MasterApiError && error.status === 401) onSessionLost();
-      else setNotice({ kind: "error", text: "Não foi possível carregar as empresas." });
+      else setLoadError("Não foi possível carregar as empresas.");
     }
   }, [onSessionLost]);
 
@@ -53,7 +55,12 @@ export function TenantsPanel({ onSessionLost }: { onSessionLost: () => void }) {
     <section aria-labelledby="m-tenants">
       <h2 id="m-tenants">Assistências</h2>
       <Message message={notice} />
-      {tenants === null ? <p role="status" className="state">Carregando…</p> : (
+      {loadError ? (
+        <div role="alert" className="state">
+          <p className="error">{loadError}</p>
+          <button type="button" onClick={() => void load()}>Tentar novamente</button>
+        </div>
+      ) : tenants === null ? <p role="status" className="state">Carregando…</p> : (
         <div className="table-wrap">
           <table>
             <caption>Empresas cadastradas (somente situação e contagens)</caption>

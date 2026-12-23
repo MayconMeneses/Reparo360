@@ -3,6 +3,7 @@ import { computeTotals, discountAllowed, QuoteError } from "@reparo360/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { AuthContext } from "../../auth-context.js";
+import { ctxOf } from "../shared/context.js";
 import { HttpError } from "../../http-error.js";
 import type { AppServices } from "../../services.js";
 import { addEvent, loadOrderForActor } from "../work-orders/access.js";
@@ -11,7 +12,6 @@ import type { createQuoteBody, updateQuoteBody } from "./schemas.js";
 
 type QuoteContent = z.infer<typeof createQuoteBody>;
 
-const ctxOf = (auth: AuthContext) => ({ tenantId: auth.tenantId, userId: auth.userId });
 const notInDiagnosis = () => new HttpError(422, "OS_FORA_DE_DIAGNOSTICO", "O orçamento só pode ser montado com a OS em diagnóstico.");
 
 /** Substitui itens e totais do rascunho. A trava da OS e o estado de rascunho já foram conferidos. */

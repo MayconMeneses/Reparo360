@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { DataTable, Remote } from "../components/parts";
@@ -19,25 +19,33 @@ function Scanner({ onFound }: { onFound: (text: string) => void }) {
 
   useEffect(() => {
     if (!Detector) return;
-    let stop = false;
+    let cancelled = false;
     let stream: MediaStream | null = null;
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-        if (!video.current) return;
+        const media = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        // Desmontou enquanto a permissão estava pendente: a câmera é liberada antes de qualquer uso.
+        if (cancelled) { media.getTracks().forEach((track) => track.stop()); return; }
+        stream = media;
+        if (!video.current) { stream.getTracks().forEach((track) => track.stop()); stream = null; return; }
         video.current.srcObject = stream;
         await video.current.play();
+        if (cancelled) return;
         const detector = new Detector({ formats: ["qr_code"] });
-        while (!stop && video.current) {
+        while (!cancelled && video.current) {
           const found = await detector.detect(video.current).catch(() => []);
           if (found[0]?.rawValue) { onFound(found[0].rawValue); return; }
           await new Promise((resolve) => setTimeout(resolve, 300));
         }
       } catch {
-        setError("Não foi possível usar a câmera. Use a busca por protocolo.");
+        if (!cancelled) setError("Não foi possível usar a câmera. Use a busca por protocolo.");
       }
     })();
-    return () => { stop = true; stream?.getTracks().forEach((track) => track.stop()); };
+    return () => {
+      cancelled = true;
+      stream?.getTracks().forEach((track) => track.stop());
+      if (video.current) video.current.srcObject = null;
+    };
   }, [onFound]);
 
   if (!Detector) return <p className="muted">Este navegador não lê QR Code pela câmera. Use a busca por protocolo.</p>;
@@ -56,25 +64,33 @@ export function BenchPage() {
   const [protocol, setProtocol] = useState("");
   const [scanning, setScanning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [matches, setMatches] = useState<Array<{ id: string; protocol: string }>>([]);
+
+  const openScanned = useCallback((text: string) => {
+    setScanning(false);
+    setMatches([]);
+    const match = /\/ordens\/([0-9a-f-]{36})(?:[/?#]|$)/.exec(text);
+    if (match?.[1]) navigate(`/ordens/${match[1]}`);
+    else setMessage("QR Code não reconhecido. Use a etiqueta da ordem de serviço.");
+  }, [navigate]);
 
   async function search(event: FormEvent) {
     event.preventDefault();
     setMessage(null);
+    setMatches([]);
+    const term = protocol.trim();
     try {
       const result = await api<{ workOrders: Array<{ id: string; protocol: string }> }>(`/work-orders?q=${encodeURIComponent(protocol.trim())}&limit=5`);
-      const exact = result.workOrders.find((o) => o.protocol === protocol.trim()) ?? result.workOrders[0];
-      if (exact) navigate(`/ordens/${exact.id}`);
-      else setMessage("Nenhuma ordem encontrada com esse protocolo na sua bancada.");
+      const list = result.workOrders;
+      const exact = list.find((o) => o.protocol === term);
+      if (exact) { navigate(`/ordens/${exact.id}`); return; }
+      const only = list[0];
+      if (list.length === 1 && only) { navigate(`/ordens/${only.id}`); return; }
+      if (list.length === 0) { setMessage("Nenhuma ordem encontrada com esse protocolo na sua bancada."); return; }
+      setMatches(list);
     } catch (error) {
       setMessage(error instanceof ApiError ? error.message : "Falha de conexão.");
     }
-  }
-
-  function openScanned(text: string) {
-    setScanning(false);
-    const match = /\/ordens\/([0-9a-f-]{36})(?:[/?#]|$)/.exec(text);
-    if (match?.[1]) navigate(`/ordens/${match[1]}`);
-    else setMessage("QR Code não reconhecido. Use a etiqueta da ordem de serviço.");
   }
 
   async function claim(item: QueueItem) {
@@ -98,12 +114,22 @@ export function BenchPage() {
         <form onSubmit={search} className="actions">
           <div>
             <label htmlFor="protocol">Protocolo</label>
-            <input id="protocol" value={protocol} onChange={(e) => setProtocol(e.target.value)} placeholder="2026-000123" inputMode="numeric" autoComplete="off" required />
+            <input id="protocol" value={protocol} onChange={(e) => setProtocol(e.target.value)} placeholder="2026-000123" inputMode="text" autoComplete="off" required />
           </div>
           <button type="submit" className="primary">Buscar</button>
           <button type="button" onClick={() => setScanning((on) => !on)} aria-pressed={scanning}>{scanning ? "Parar leitura" : "Ler QR Code"}</button>
         </form>
         {scanning ? <Scanner onFound={openScanned} /> : null}
+        {matches.length > 0 ? (
+          <div style={{ marginTop: 12 }}>
+            <p>Mais de uma ordem corresponde a <strong>{protocol.trim()}</strong>. Escolha uma:</p>
+            <ul style={{ listStyle: "none", padding: 0 }}>
+              {matches.map((item) => (
+                <li key={item.id}><button type="button" onClick={() => navigate(`/ordens/${item.id}`)}>Abrir {item.protocol}</button></li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {message ? <p role="status">{message}</p> : null}
       </section>
 

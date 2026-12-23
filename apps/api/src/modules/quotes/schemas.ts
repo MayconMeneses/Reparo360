@@ -12,7 +12,8 @@ const item = z.strictObject({
 // Os totais são sempre calculados no servidor.
 const content = {
   items: z.array(item).max(MAX_QUOTE_ITEMS),
-  discountCents: z.number().int().min(0).max(MAX_UNIT_PRICE_CENTS * MAX_QUOTE_ITEMS).default(0),
+  // Teto de sanidade igual ao subtotal máximo possível; a regra real (desconto <= subtotal) é conferida em computeTotals.
+  discountCents: z.number().int().min(0).max(MAX_UNIT_PRICE_CENTS * MAX_ITEM_QUANTITY * MAX_QUOTE_ITEMS).default(0),
   paymentTerms: z.string().trim().min(2).max(500).optional(),
   estimatedDays: z.number().int().min(1).max(365).optional(),
   notes: z.string().trim().min(1).max(1000).optional(),

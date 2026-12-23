@@ -4,6 +4,26 @@ import { sealSecret } from "../src/modules/master/secret-box.js";
 import { newTotpSecret, stepAt, totpCode } from "../src/modules/master/totp.js";
 import { COOKIE_NAME, type TestEnv } from "./helpers.js";
 
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/** Existe só para o teste de ida e volta do segredo; não faz parte do código de produção. */
+export function base32Decode(text: string): Buffer {
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (const char of text.replace(/=+$/, "").toUpperCase()) {
+    const index = BASE32_ALPHABET.indexOf(char);
+    if (index < 0) throw new Error("base32 inválido");
+    value = (value << 5) | index;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
 export const MASTER_KEY_HEX = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 export const MASTER_PASSWORD = "senha-master-sintetica-123";
 export const MASTER_COOKIE = "__Host-r360_master";

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { TenantRole } from "@reparo360/domain";
 import type pg from "pg";
 import { createPool, runMigrations, schema, withContext } from "../src/index.js";
 
@@ -63,7 +64,7 @@ export async function resetAndSeed(migrator: pg.Pool): Promise<Fixture> {
     await withContext(migrator, { userId: id }, (db) =>
       db.insert(schema.users).values({ id, email, name: "Sintético", passwordHash: "$argon2id$sintetico" }));
   }
-  const members: Array<[string, string, string]> = [
+  const members: Array<[string, string, TenantRole]> = [
     [f.tenantA, f.userA, "proprietario"],
     [f.tenantB, f.userB, "proprietario"],
     [f.tenantA, f.userBoth, "atendente"],
@@ -77,7 +78,7 @@ export async function resetAndSeed(migrator: pg.Pool): Promise<Fixture> {
     [f.tenantB, f.userB, f.sessionHashB],
   ];
   for (const [tenantId, userId, tokenHash] of sessions) {
-    await withContext(migrator, { tenantId }, async (db) => {
+    await withContext(migrator, { tenantId, userId }, async (db) => {
       await db.insert(schema.sessions).values({ tokenHash, userId, tenantId, csrfToken: "csrf-sintetico", expiresAt: future });
       await db.insert(schema.auditEvents).values({ tenantId, actorUserId: userId, action: "seed", outcome: "ok" });
     });

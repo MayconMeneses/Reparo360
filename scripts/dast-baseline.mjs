@@ -5,15 +5,15 @@
 // e roda o ZAP em Docker contra ela. Não é varredura autenticada nem ativa: vê cabeçalhos, cookies, páginas e erros
 // que um visitante anônimo alcança. Resultado: scratch/zap-report.json e um resumo na tela.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadEnv, root } from "./lib/backup-common.mjs";
 
 const PORT = 3997;
 const env = loadEnv();
 if (!env.TEST_DATABASE_URL) { console.error("TEST_DATABASE_URL não definida no .env"); process.exit(2); }
-const out = mkdtempSync(join(tmpdir(), "r360-zap-"));
+// Saída fixa e ignorada pelo Git (scratch/ no .gitignore), para o relatório ficar fácil de abrir depois.
+const out = join(root, "scratch");
 mkdirSync(out, { recursive: true });
 
 // 0.0.0.0 só para o contêiner do ZAP alcançar; o banco de teste é descartável e não há dados reais.

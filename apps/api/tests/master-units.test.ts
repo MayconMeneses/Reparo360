@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { openSecret, sealSecret } from "../src/modules/master/secret-box.js";
-import { base32Decode, base32Encode, otpauthUri, stepAt, totpCode, verifyTotp } from "../src/modules/master/totp.js";
+import { base32Encode, otpauthUri, stepAt, totpCode, verifyTotp } from "../src/modules/master/totp.js";
+import { base32Decode } from "./master-helpers.js";
 
 // Vetores do Apêndice B da RFC 6238 (modo SHA1, 8 dígitos, semente ASCII "12345678901234567890").
 const SEED = Buffer.from("12345678901234567890");

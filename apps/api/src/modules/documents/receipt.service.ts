@@ -44,17 +44,8 @@ export async function generateReceipt(
       .where(eq(schema.users.id, inspection.receivedBy))
       .limit(1);
 
-    await recordAudit(db, {
-      tenantId: auth.tenantId,
-      actorUserId: auth.userId,
-      action: "document_receipt_generated",
-      targetType: "work_order",
-      targetId: order.id,
-      outcome: "ok",
-      correlationId: meta.correlationId,
-      ip: meta.ip,
-    });
     return {
+      orderId: order.id,
       tenantName: tenant.tradeName ?? tenant.name,
       protocol: order.protocol,
       receivedAt: inspection.receivedAt,
@@ -70,5 +61,17 @@ export async function generateReceipt(
       passwordInformed: inspection.passwordInformed,
     };
   });
-  return { pdf: await buildReceiptPdf(data), protocol: data.protocol };
+  const target = { tenantId: auth.tenantId, actorUserId: auth.userId, targetType: "work_order", targetId: data.orderId, correlationId: meta.correlationId, ip: meta.ip };
+  let pdf: Buffer;
+  try {
+    pdf = await buildReceiptPdf(data);
+  } catch (error) {
+    // O arquivo não foi gerado: a trilha registra a falha, não o sucesso.
+    await withContext(deps.pool, { tenantId: auth.tenantId, userId: auth.userId }, (db) =>
+      recordAudit(db, { ...target, action: "document_receipt_generation_failed", outcome: "negado" })).catch(() => undefined);
+    throw error;
+  }
+  await withContext(deps.pool, { tenantId: auth.tenantId, userId: auth.userId }, (db) =>
+    recordAudit(db, { ...target, action: "document_receipt_generated", outcome: "ok" }));
+  return { pdf, protocol: data.protocol };
 }

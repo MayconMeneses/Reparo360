@@ -20,12 +20,12 @@ const ids = {
 
 
 const customer = (tenantId: string, id: string) => ({ id, tenantId, name: "Cliente Sintético", phone: "85999990000" });
-const device = (tenantId: string, customerId: string, id: string) => ({
+const device = (tenantId: string, customerId: string, id: string): typeof schema.devices.$inferInsert => ({
   id, tenantId, customerId, category: "celular", brand: "Marca", model: "Modelo",
-});
-const order = (tenantId: string, customerId: string, deviceId: string, id: string, protocol: string, openedBy: string) => ({
+} as typeof schema.devices.$inferInsert);
+const order = (tenantId: string, customerId: string, deviceId: string, id: string, protocol: string, openedBy: string): typeof schema.workOrders.$inferInsert => ({
   id, tenantId, customerId, deviceId, protocol, openedBy, reportedDefect: "Não liga",
-});
+} as typeof schema.workOrders.$inferInsert);
 
 beforeAll(async () => {
   pools = await openPools();
@@ -89,11 +89,11 @@ describe("FKs compostas: o banco recusa vínculo entre empresas e entre clientes
 describe("CHECKs de domínio", () => {
   it("estado, prioridade, categoria e IMEI inválidos são recusados", async () => {
     const run = (values: Record<string, unknown>) =>
-      sqlState(withContext(pools.migrator, { tenantId: f.tenantA }, (db) => db.execute(sql`SELECT 1`).then(() => db.update(schema.workOrders).set(values).where(sql`id = ${ids.orderA}`))));
+      sqlState(withContext(pools.migrator, { tenantId: f.tenantA }, (db) => db.execute(sql`SELECT 1`).then(() => db.update(schema.workOrders).set(values as Partial<typeof schema.workOrders.$inferInsert>).where(sql`id = ${ids.orderA}`))));
     expect(await run({ state: "QUALQUER" })).toBe("23514");
     expect(await run({ priority: "máxima" })).toBe("23514");
     const category = await sqlState(withContext(pools.migrator, { tenantId: f.tenantA }, (db) =>
-      db.update(schema.devices).set({ category: "geladeira" }).where(sql`id = ${ids.deviceA}`)));
+      db.update(schema.devices).set({ category: "geladeira" } as unknown as Partial<typeof schema.devices.$inferInsert>).where(sql`id = ${ids.deviceA}`)));
     expect(category).toBe("23514");
     const imei = await sqlState(withContext(pools.migrator, { tenantId: f.tenantA }, (db) =>
       db.update(schema.devices).set({ imei: "123" }).where(sql`id = ${ids.deviceA}`)));
@@ -102,8 +102,16 @@ describe("CHECKs de domínio", () => {
 
   it("papel e status de vínculo inválidos (Fase 1) são recusados", async () => {
     const role = await sqlState(withContext(pools.migrator, { tenantId: f.tenantA }, (db) =>
-      db.update(schema.memberships).set({ role: "admin" }).where(sql`user_id = ${f.userA}`)));
+      db.update(schema.memberships).set({ role: "admin" } as unknown as Partial<typeof schema.memberships.$inferInsert>).where(sql`user_id = ${f.userA}`)));
     expect(role).toBe("23514");
+    const invalidStatus = await sqlState(withContext(pools.migrator, { tenantId: f.tenantA }, (db) =>
+      db.update(schema.memberships).set({ status: "suspenso" } as unknown as Partial<typeof schema.memberships.$inferInsert>).where(sql`user_id = ${f.userA}`)));
+    expect(invalidStatus).toBe("23514");
+    const pending = await sqlState(withContext(pools.migrator, { tenantId: f.tenantA }, (db) =>
+      db.update(schema.memberships).set({ status: "pendente" }).where(sql`user_id = ${f.userBoth}`)));
+    expect(pending).toBeUndefined();
+    await withContext(pools.migrator, { tenantId: f.tenantA }, (db) =>
+      db.update(schema.memberships).set({ status: "ativo" }).where(sql`user_id = ${f.userBoth}`));
   });
 });
 

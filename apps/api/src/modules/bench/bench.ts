@@ -5,6 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { recordAudit } from "../../audit.js";
 import type { AuthContext } from "../../auth-context.js";
+import { ctxOf } from "../shared/context.js";
 import { HttpError } from "../../http-error.js";
 import { metaOf, requireContext } from "../../request-helpers.js";
 import type { AppServices } from "../../services.js";
@@ -29,8 +30,6 @@ export const testsBody = z.strictObject({
     .max(40)
     .refine((items) => new Set(items.map((i) => i.item.toLowerCase())).size === items.length, { message: "Itens de teste repetidos." }),
 });
-
-const ctxOf = (auth: AuthContext) => ({ tenantId: auth.tenantId, userId: auth.userId });
 
 export async function recordRepair(deps: AppServices, auth: AuthContext, orderId: string, input: z.infer<typeof repairBody>, meta: RequestMeta) {
   return withContext(deps.pool, ctxOf(auth), async (db) => {

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
 import { Remote } from "../components/parts";
 import { useApi } from "../useApi";
@@ -10,10 +10,15 @@ function Form({ tenant, onSaved }: { tenant: Tenant; onSaved: () => void }) {
   const [tradeName, setTradeName] = useState(tenant.tradeName ?? "");
   const [phone, setPhone] = useState(tenant.phone ?? "");
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   useEffect(() => { setName(tenant.name); setTradeName(tenant.tradeName ?? ""); setPhone(tenant.phone ?? ""); }, [tenant]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
     setMessage(null);
     try {
       await api("/tenant", { method: "PATCH", body: { name, tradeName: tradeName || null, phone: phone || null } });
@@ -21,6 +26,9 @@ function Form({ tenant, onSaved }: { tenant: Tenant; onSaved: () => void }) {
       onSaved();
     } catch (error) {
       setMessage({ kind: "error", text: error instanceof ApiError ? error.message : "Falha de conexão." });
+    } finally {
+      running.current = false;
+      setBusy(false);
     }
   }
 
@@ -34,7 +42,7 @@ function Form({ tenant, onSaved }: { tenant: Tenant; onSaved: () => void }) {
       <input id="phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" />
       <p className="muted">E-mail administrativo: {tenant.adminEmail}</p>
       {message ? <p role={message.kind === "error" ? "alert" : "status"} className={message.kind === "error" ? "error" : undefined}>{message.text}</p> : null}
-      <button type="submit" className="primary">Salvar</button>
+      <button type="submit" className="primary" disabled={busy}>{busy ? "Salvando…" : "Salvar"}</button>
     </form>
   );
 }

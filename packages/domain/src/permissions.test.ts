@@ -7,7 +7,7 @@ describe("hasPermission", () => {
   });
 
   it("atendente e técnico não possuem nenhuma permissão administrativa", () => {
-    const admin = ["team.manage", "tenant.settings.write", "audit.read", "data.export"] as const;
+    const admin = ["team.manage", "tenant.settings.write", "audit.read"] as const;
     for (const role of ["atendente", "tecnico"] as const) {
       for (const p of admin) expect(hasPermission(role, p)).toBe(false);
     }
@@ -29,14 +29,9 @@ describe("hasPermission", () => {
     expect(isRestrictedToAssigned("atendente")).toBe(false);
   });
 
-  it("gerente atribui técnico e apaga anexos; exportar dados é só do proprietário", () => {
+  it("gerente atribui técnico e apaga anexos", () => {
     expect(hasPermission("gerente", "work_order.assign")).toBe(true);
     expect(hasPermission("gerente", "attachment.delete")).toBe(true);
-    expect(hasPermission("gerente", "data.export")).toBe(false);
-  });
-
-  it("gerente não exporta dados", () => {
-    expect(hasPermission("gerente", "data.export")).toBe(false);
     expect(hasPermission("gerente", "team.manage")).toBe(true);
   });
 });
@@ -65,9 +60,8 @@ describe("canManageMember", () => {
 });
 
 describe("requiresRecentAuth", () => {
-  it("gestão de equipe e exportação exigem reautenticação", () => {
+  it("gestão de equipe exige reautenticação", () => {
     expect(requiresRecentAuth("team.manage")).toBe(true);
-    expect(requiresRecentAuth("data.export")).toBe(true);
     expect(requiresRecentAuth("audit.read")).toBe(false);
   });
 });

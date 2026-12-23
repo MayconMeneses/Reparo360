@@ -159,12 +159,24 @@ export async function createTenant(deps: AppServices, auth: MasterContext, input
   recentAuthRequired(deps, auth);
   const temporaryPassword = randomBytes(15).toString("base64url");
   const { tenantId, userId } = await provisionTenant(
-    deps, { ...input, ownerPassword: temporaryPassword, mustChangePassword: true }, meta);
-  await withContext(deps.pool, { tenantId }, (db) =>
-    recordAudit(db, {
-      tenantId, actorUserId: auth.adminId, action: "master_tenant_created", targetType: "tenant", targetId: tenantId,
-      outcome: "ok", correlationId: meta.correlationId, ip: meta.ip,
-    }));
+    deps,
+    { ...input, ownerPassword: temporaryPassword, mustChangePassword: true },
+    meta,
+    {
+      // Mesma transação do provisionamento: sem empresa criada sem a trilha (ou o contrário).
+      afterProvision: (db, ids) =>
+        recordAudit(db, {
+          tenantId: ids.tenantId,
+          actorUserId: auth.adminId,
+          action: "master_tenant_created",
+          targetType: "tenant",
+          targetId: ids.tenantId,
+          outcome: "ok",
+          correlationId: meta.correlationId,
+          ip: meta.ip,
+        }),
+    },
+  );
   return { tenantId, ownerId: userId, ownerEmail: input.ownerEmail, temporaryPassword };
 }
 

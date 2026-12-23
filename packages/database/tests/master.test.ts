@@ -42,15 +42,24 @@ describe("isolamento do Master no banco", () => {
     }
   });
 
-  it("só a tabela de empresas ganhou política ligada ao marcador do Master (nenhuma tabela de cliente)", async () => {
-    const res = await pools.app.query(`SELECT tablename, policyname FROM pg_policies WHERE qual LIKE '%master_op%' OR with_check LIKE '%master_op%' ORDER BY policyname`);
+  it("as políticas do Master usam contexto privado, sem GUC forjável pela aplicação", async () => {
+    const res = await pools.app.query(`SELECT tablename, policyname FROM pg_policies WHERE qual LIKE '%app_is_master%' OR with_check LIKE '%app_is_master%' ORDER BY policyname`);
     expect(res.rows).toEqual([
+      { tablename: "memberships", policyname: "memberships_master_read" },
       { tablename: "tenants", policyname: "tenants_master_read" },
       { tablename: "tenants", policyname: "tenants_master_update" },
+      { tablename: "work_orders", policyname: "work_orders_master_read" },
     ]);
+    const old = await pools.app.query(`SELECT count(*)::int AS n FROM pg_policies WHERE qual LIKE '%master_op%' OR with_check LIKE '%master_op%'`);
+    expect(old.rows[0].n).toBe(0);
+    const privateSchema = await pools.app.query(`SELECT has_schema_privilege('reparo_app', 'app_private', 'USAGE') AS can_use`);
+    expect(privateSchema.rows[0].can_use).toBe(false);
+    const functions = await pools.app.query(`SELECT has_function_privilege('reparo_app', 'app_is_master()', 'EXECUTE') AS can_check,
+      has_function_privilege('reparo_app', 'app_master_begin()', 'EXECUTE') AS can_begin`);
+    expect(functions.rows[0]).toEqual({ can_check: true, can_begin: false });
   });
 
-  it("sem o marcador, a aplicação sem contexto de empresa não enxerga nenhuma empresa", async () => {
+  it("sem contexto privado do Master, a aplicação não enxerga nenhuma empresa", async () => {
     const res = await pools.app.query("SELECT count(*)::int AS n FROM tenants");
     expect(res.rows[0].n).toBe(0);
   });

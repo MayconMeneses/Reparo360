@@ -34,6 +34,9 @@ Capturas de tela de uma assistência de demonstração (todos os dados são fict
    DEMO_EMAIL=<e-mail do proprietário> DEMO_PASSWORD=<senha dele> node scripts/demo-seed.mjs
    ```
 
+   O script usa `http://localhost:3000` por padrão (a porta local da API). Se a API estiver em outra porta, defina
+   `BASE_URL=http://localhost:<porta>` antes do comando.
+
 4. **Percorrer:** Dashboard → Ordens (cada etapa do fluxo) → uma ordem (abas de recebimento a entrega, orçamento versionado, PDF e etiqueta com QR Code) → Bancada → Equipe (papéis e permissões) → Auditoria.
 5. **Mostrar o isolamento:** crie uma segunda assistência e confirme que ela não enxerga nada da primeira (a regra está no banco, por Row Level Security, e é coberta por testes).
 
@@ -96,6 +99,23 @@ pnpm build
 ```
 
 Para testes que usam banco real, prepare antes o PostgreSQL do `docker-compose.yml`, as variáveis de ambiente e as migrações conforme a configuração local. Não execute o sistema com senhas de exemplo.
+
+### Banco local em Docker: senhas e rotação
+
+O `docker-compose.yml` sobe o PostgreSQL 17 e o diretório `infra/docker/initdb/` cria os papéis `reparo_migrator` (dono do schema) e `reparo_app` (papel da API, sem `BYPASSRLS`). O initdb **só roda quando o volume `reparo360_pgdata` é criado**. Depois disso, mudar `MIGRATOR_PASSWORD` ou `APP_PASSWORD` no `.env` não altera a senha dentro do banco.
+
+Para rotacionar a senha sem apagar dados, abra o `psql` como superusuário e use `ALTER ROLE`:
+
+```bash
+docker compose exec postgres psql -U postgres -d postgres
+ALTER ROLE reparo_app WITH PASSWORD '<senha-nova>';
+ALTER ROLE reparo_migrator WITH PASSWORD '<outra-senha-nova>';
+\q
+```
+
+Depois atualize `APP_PASSWORD`/`MIGRATOR_PASSWORD` e as quatro URLs do `.env` (com URL-encoding quando a senha tiver `@ : / % ? #`) e reinicie a API. Apagar o volume com `docker compose down -v` recria os papéis a partir do `.env`, mas perde todos os dados locais.
+
+Os ícones do PWA são gerados por `pnpm icons:generate` (`scripts/generate-icons.mjs`), que grava em `apps/web/public/icons`.
 
 ## Limites conhecidos — leia antes de usar
 

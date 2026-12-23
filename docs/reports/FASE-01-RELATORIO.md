@@ -67,7 +67,7 @@ Não aplicável (primeira fase com código).
 - Decisões P-01 a P-21 em `docs/DECISOES_PENDENTES.md`.
 
 ## Riscos residuais
-Matriz de permissões da Fase 0 só cobre `team.manage`, `tenant.settings.write`, `audit.read`, `data.export` em código; as demais entram com seus módulos. Nenhum dado real foi usado.
+Matriz de permissões da Fase 0 cobria `team.manage`, `tenant.settings.write`, `audit.read` e `data.export` em código; as demais entram com seus módulos. Registro histórico: `data.export` foi removida depois, pois não há exportação de dados. Nenhum dado real foi usado.
 
 ## Próximos passos
 Revisão sua; depois Fase 2 (clientes, equipamentos, recebimento, anexos, protocolo, comprovante). Recomendo antes decidir P-02 (storage de arquivos) e P-07/P-08 (protocolo, senha do aparelho).

@@ -11,6 +11,8 @@ export interface AppServices {
   storage: FileStorage;
   clock: () => Date;
   loginThrottle: FailureThrottle;
+  /** Falhas de confirmação de senha e de troca de senha, por conta. */
+  reauthThrottle: FailureThrottle;
   mailer: Mailer;
   /** Pedidos de redefinição de senha por IP+e-mail (contagem; acima do limite o envio para, a resposta não muda). */
   resetThrottle: FailureThrottle;

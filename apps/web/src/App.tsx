@@ -52,7 +52,12 @@ export function App() {
   const { status, me } = useAuth();
   const { pathname } = useLocation();
   // Sem sessão, qualquer endereço conhecido mostra o login: o título tem de dizer isso.
-  useEffect(() => { document.title = status === "anonymous" && isKnownPath(pathname) ? "Entrar — Reparo360" : titleFor(pathname); }, [pathname, status]);
+  // Conta com senha temporária só vê a troca de senha; o título acompanha essa tela.
+  useEffect(() => {
+    if (status === "authenticated" && me?.senhaTemporaria) document.title = "Defina sua senha — Reparo360";
+    else if (status === "anonymous" && isKnownPath(pathname)) document.title = "Entrar — Reparo360";
+    else document.title = titleFor(pathname);
+  }, [pathname, status, me?.senhaTemporaria]);
   // Endereço inexistente mostra a página 404 (com caminho de volta), logado ou não.
   if (!isKnownPath(pathname)) return <main style={{ padding: 16 }}><NotFound /></main>;
   if (status === "loading") return <Loading />;
@@ -75,7 +80,6 @@ export function App() {
         <Route path="auditoria" element={<Allowed permission="audit.read"><AuditPage /></Allowed>} />
         <Route path="equipe" element={<Allowed permission="team.manage"><TeamPage /></Allowed>} />
         <Route path="configuracoes" element={<Allowed permission="tenant.settings.write"><SettingsPage /></Allowed>} />
-        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );

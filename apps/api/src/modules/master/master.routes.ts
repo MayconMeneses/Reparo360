@@ -4,6 +4,8 @@ import { HttpError } from "../../http-error.js";
 import { metaOf } from "../../request-helpers.js";
 import { safeEqual } from "../../security/tokens.js";
 import type { AppServices } from "../../services.js";
+import { SAFE_METHODS } from "../../session-guard.js";
+import { phone } from "../shared/schemas.js";
 import {
   createTenant, listTenants, masterLogout, masterMfaStep, masterPasswordStep, masterReauth, resolveMasterSession, setTenantStatus, type MasterContext,
 } from "./master.service.js";
@@ -24,12 +26,10 @@ const statusBody = z.strictObject({ status: z.enum(["ativa", "suspensa"]), reaso
 const newTenantBody = z.strictObject({
   tenantName: z.string().trim().min(2).max(120),
   tradeName: z.string().trim().min(2).max(120).optional(),
-  phone: z.string().trim().min(8).max(30).optional(),
+  phone: phone.optional(),
   ownerName: z.string().trim().min(2).max(120),
   ownerEmail: email,
 });
-
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 export const masterCookieName = (secure: boolean) => (secure ? "__Host-r360_master" : "r360_master");
 

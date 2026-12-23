@@ -48,6 +48,14 @@ export async function requestPasswordReset(deps: AppServices, email: string, met
     "SELECT * FROM pw_token_issue($1, $2, $3, $4, $5)",
     [email, hashToken(token), new Date(now.getTime() + RESET_TTL_MS), now, MAX_RESETS_PER_HOUR],
   );
+  // O pedido fica na trilha sem e-mail, token nem resultado: a auditoria não revela se a conta existe.
+  await withContext(deps.pool, {}, (db) =>
+    recordAudit(db, {
+      action: "password_reset_requested",
+      outcome: "ok",
+      correlationId: meta.correlationId,
+      ip: meta.ip,
+    }));
   const row = result.rows[0];
   if (!row) return;
   sendLater(deps, log, {

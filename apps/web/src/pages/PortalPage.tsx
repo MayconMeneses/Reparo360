@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatBrl, formatDateTime, QUOTE_STATE_LABEL, tokenFromHash } from "../format";
+import { formatBrl, formatDateTime, formatPhone, QUOTE_STATE_LABEL, tokenFromHash } from "../format";
 import { PortalDecision } from "./PortalDecision";
 
 interface PortalView {
@@ -31,6 +31,12 @@ export function PortalPage() {
   const token = tokenFromHash(window.location.hash);
 
   useEffect(() => {
+    const previous = document.title;
+    document.title = "Acompanhar atendimento — Reparo360";
+    return () => { document.title = previous; };
+  }, []);
+
+  useEffect(() => {
     if (!token) { setView({ kind: "invalid" }); return; }
     const controller = new AbortController();
     fetch("/api/v1/portal/order", { headers: { "x-portal-token": token }, credentials: "omit", signal: controller.signal }).then(
@@ -52,7 +58,13 @@ export function PortalPage() {
           <p>Confira se o link está completo ou peça um novo à assistência.</p>
         </div>
       ) : null}
-      {view.kind === "error" ? <p role="alert" className="state error">Não foi possível carregar agora. Tente novamente em instantes.</p> : null}
+      {view.kind === "error" ? (
+        <div role="alert" className="state">
+          <h1>Não foi possível carregar</h1>
+          <p className="error">Verifique sua conexão e tente de novo.</p>
+          <button type="button" onClick={() => setReload((n) => n + 1)}>Tentar novamente</button>
+        </div>
+      ) : null}
       {view.kind === "ready" && token ? <Ready data={view.data} token={token} onDecided={() => setReload((n) => n + 1)} /> : null}
     </main>
   );
@@ -107,7 +119,7 @@ function Ready({ data, token, onDecided }: { data: PortalView; token: string; on
       <section className="card" aria-labelledby="p-contact" style={{ marginTop: 16 }}>
         <h2 id="p-contact">Fale com a assistência</h2>
         <p>{data.decisionMessage}</p>
-        {phone ? <p><a href={`tel:${phone}`}>Ligar para {phone}</a></p> : <p className="muted">Telefone não informado pela assistência.</p>}
+        {phone ? <p><a href={`tel:${phone}`}>Ligar para {formatPhone(phone)}</a></p> : <p className="muted">Telefone não informado pela assistência.</p>}
       </section>
     </>
   );

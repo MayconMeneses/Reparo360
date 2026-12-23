@@ -8,8 +8,11 @@ import { loadQuotes } from "../quotes/quote-access.js";
 import { loadBenchData } from "./bench-queries.js";
 import { escapeLike } from "../shared/query.js";
 import { loadOrderForActor, visibleToActor } from "./access.js";
+import { ctxOf } from "../shared/context.js";
 
-const ctxOf = (auth: AuthContext) => ({ tenantId: auth.tenantId, userId: auth.userId });
+/** Histórico do detalhe: teto de linhas para a resposta e o PDF não crescerem sem limite. */
+const MAX_EVENTS = 500;
+const MAX_ATTACHMENTS = 200;
 
 export async function listWorkOrders(
   deps: AppServices,
@@ -59,43 +62,56 @@ export async function getWorkOrder(deps: AppServices, auth: AuthContext, orderId
   return withContext(deps.pool, ctxOf(auth), async (db) => {
     const order = await loadOrderForActor(db, auth, orderId);
 
-    const [customer] = await db
-      .select()
-      .from(schema.customers)
-      .where(and(eq(schema.customers.tenantId, auth.tenantId), eq(schema.customers.id, order.customerId)))
-      .limit(1);
-    const [device] = await db
-      .select()
-      .from(schema.devices)
-      .where(and(eq(schema.devices.tenantId, auth.tenantId), eq(schema.devices.id, order.deviceId)))
-      .limit(1);
-    const [inspection] = await db
-      .select()
-      .from(schema.intakeInspections)
-      .where(and(eq(schema.intakeInspections.tenantId, auth.tenantId), eq(schema.intakeInspections.workOrderId, order.id)))
-      .limit(1);
-    const events = await db
-      .select({
-        type: schema.workOrderEvents.type,
-        fromState: schema.workOrderEvents.fromState,
-        toState: schema.workOrderEvents.toState,
-        actorUserId: schema.workOrderEvents.actorUserId,
-        reason: schema.workOrderEvents.reason,
-        createdAt: schema.workOrderEvents.createdAt,
-      })
-      .from(schema.workOrderEvents)
-      .where(and(eq(schema.workOrderEvents.tenantId, auth.tenantId), eq(schema.workOrderEvents.workOrderId, order.id)))
-      .orderBy(asc(schema.workOrderEvents.createdAt), asc(schema.workOrderEvents.id));
-    const attachments = await db
-      .select({
-        id: schema.attachments.id,
-        contentType: schema.attachments.contentType,
-        sizeBytes: schema.attachments.sizeBytes,
-        createdAt: schema.attachments.createdAt,
-      })
-      .from(schema.attachments)
-      .where(and(eq(schema.attachments.tenantId, auth.tenantId), eq(schema.attachments.workOrderId, order.id), isNull(schema.attachments.deletedAt)))
-      .orderBy(asc(schema.attachments.createdAt));
+    // Leituras independentes em paralelo; cada lista tem teto próprio.
+    const [customerRows, deviceRows, inspectionRows, events, attachments] = await Promise.all([
+      db
+        .select()
+        .from(schema.customers)
+        .where(and(eq(schema.customers.tenantId, auth.tenantId), eq(schema.customers.id, order.customerId)))
+        .limit(1),
+      db
+        .select()
+        .from(schema.devices)
+        .where(and(eq(schema.devices.tenantId, auth.tenantId), eq(schema.devices.id, order.deviceId)))
+        .limit(1),
+      db
+        .select()
+        .from(schema.intakeInspections)
+        .where(and(eq(schema.intakeInspections.tenantId, auth.tenantId), eq(schema.intakeInspections.workOrderId, order.id)))
+        .limit(1),
+      db
+        .select({
+          type: schema.workOrderEvents.type,
+          fromState: schema.workOrderEvents.fromState,
+          toState: schema.workOrderEvents.toState,
+          actorUserId: schema.workOrderEvents.actorUserId,
+          reason: schema.workOrderEvents.reason,
+          createdAt: schema.workOrderEvents.createdAt,
+        })
+        .from(schema.workOrderEvents)
+        .where(and(eq(schema.workOrderEvents.tenantId, auth.tenantId), eq(schema.workOrderEvents.workOrderId, order.id)))
+        .orderBy(asc(schema.workOrderEvents.createdAt), asc(schema.workOrderEvents.id))
+        .limit(MAX_EVENTS),
+      db
+        .select({
+          id: schema.attachments.id,
+          contentType: schema.attachments.contentType,
+          sizeBytes: schema.attachments.sizeBytes,
+          createdAt: schema.attachments.createdAt,
+        })
+        .from(schema.attachments)
+        .where(and(eq(schema.attachments.tenantId, auth.tenantId), eq(schema.attachments.workOrderId, order.id), isNull(schema.attachments.deletedAt)))
+        .orderBy(asc(schema.attachments.createdAt))
+        .limit(MAX_ATTACHMENTS),
+    ]);
+    const [customer] = customerRows;
+    const [device] = deviceRows;
+    const [inspection] = inspectionRows;
+    const [diagnostics, quotes, bench] = await Promise.all([
+      listDiagnostics(db, auth.tenantId, order.id),
+      loadQuotes(db, auth.tenantId, order.id),
+      loadBenchData(db, order, isRestrictedToAssigned(auth.role)),
+    ]);
 
     // Técnico enxerga o necessário para o reparo; telefone e e-mail do cliente ficam de fora.
     const restricted = isRestrictedToAssigned(auth.role);
@@ -130,9 +146,9 @@ export async function getWorkOrder(deps: AppServices, auth: AuthContext, orderId
         : null,
       events,
       attachments,
-      diagnostics: await listDiagnostics(db, auth.tenantId, order.id),
-      quotes: await loadQuotes(db, auth.tenantId, order.id),
-      ...(await loadBenchData(db, order, restricted)),
+      diagnostics,
+      quotes,
+      ...bench,
     };
   });
 }

@@ -66,9 +66,20 @@ export function maxDiscountPercent(role: TenantRole): number {
 
 /** Aritmética inteira: desconto/subtotal <= pct/100. */
 export function discountAllowed(role: TenantRole, subtotalCents: number, discountCents: number): boolean {
+  const valid =
+    Number.isSafeInteger(subtotalCents) && subtotalCents >= 0 &&
+    Number.isSafeInteger(discountCents) && discountCents >= 0 && discountCents <= subtotalCents;
+  if (!valid) return false;
   return discountCents * 100 <= subtotalCents * maxDiscountPercent(role);
 }
 
+/**
+ * Soma dias de calendário preservando o horário de parede: um dia local pode ter 23 ou 25 horas
+ * quando há mudança de horário de verão. Em America/Sao_Paulo, sem horário de verão, o resultado
+ * é o mesmo da soma de 24 h.
+ */
 export function addDays(from: Date, days: number): Date {
-  return new Date(from.getTime() + days * 24 * 60 * 60 * 1000);
+  const result = new Date(from.getTime());
+  result.setDate(result.getDate() + days);
+  return result;
 }

@@ -7,26 +7,22 @@ import { HttpError } from "../../http-error.js";
 import { requireContext } from "../../request-helpers.js";
 import type { AppServices } from "../../services.js";
 import { requireAuth } from "../../session-guard.js";
+import { DAY_MS, MAX_PERIOD_DAYS, startOfSaoPauloDay, todayInSaoPaulo } from "../shared/dates.js";
 
-// O Brasil não tem horário de verão desde 2019; America/Sao_Paulo é UTC-03:00 fixo. Se voltar, trocar por Temporal/Intl.
-const BRT = "-03:00";
-const DAY_MS = 86_400_000;
-const MAX_PERIOD_DAYS = 366;
 const MAX_STATE_EVENTS = 200_000;
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD.");
 const query = z.strictObject({ from: date.optional(), to: date.optional() });
 
-const startOfDay = (iso: string) => new Date(`${iso}T00:00:00${BRT}`);
-const todayInSaoPaulo = (now: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(now);
-
 /** Período em dias de São Paulo: `from` e `to` inclusivos; o intervalo real é [from 00:00, to+1 00:00). */
 function resolvePeriod(now: Date, input: z.infer<typeof query>) {
   const to = input.to ?? todayInSaoPaulo(now);
-  const from = input.from ?? todayInSaoPaulo(new Date(startOfDay(to).getTime() - 29 * DAY_MS));
-  const start = startOfDay(from);
-  const end = new Date(startOfDay(to).getTime() + DAY_MS);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) throw new HttpError(400, "PERIODO_INVALIDO", "Período inválido.");
+  const endDay = startOfSaoPauloDay(to);
+  if (!endDay) throw new HttpError(400, "PERIODO_INVALIDO", "Período inválido.");
+  const from = input.from ?? todayInSaoPaulo(new Date(endDay.getTime() - 29 * DAY_MS));
+  const start = startOfSaoPauloDay(from);
+  const end = new Date(endDay.getTime() + DAY_MS);
+  if (!start || end <= start) throw new HttpError(400, "PERIODO_INVALIDO", "Período inválido.");
   if ((end.getTime() - start.getTime()) / DAY_MS > MAX_PERIOD_DAYS) throw new HttpError(400, "PERIODO_INVALIDO", `O período máximo é de ${MAX_PERIOD_DAYS} dias.`);
   return { from, to, start, end };
 }

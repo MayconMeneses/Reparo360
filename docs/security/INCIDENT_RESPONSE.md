@@ -17,5 +17,5 @@ Sem prazos legais: os prazos de comunicação à ANPD e aos titulares (LGPD) nã
 
 ## Limites atuais
 - Não há alertas automáticos nem monitoramento externo (NOT_IMPLEMENTED).
-- Não há painel Master para suspender empresa pela interface; a suspensão hoje é por banco (NOT_IMPLEMENTED).
+- O painel Master existe e permite suspender/reativar empresa (com código recente e trilha na empresa). A limitação real é o **acesso de suporte aos dados de uma empresa**: não há grant temporário com escopo, então o suporte não tem caminho para consultar dados operacionais de um cliente (NOT_IMPLEMENTED).
 - Não há contato de plantão definido (decisão do dono).

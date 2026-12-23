@@ -1,9 +1,17 @@
 // Fase 3: diagnóstico e orçamento versionado.
-import { DIAGNOSTIC_NATURES, QUOTE_ITEM_KINDS, QUOTE_STATES } from "@reparo360/domain";
+import {
+  DIAGNOSTIC_NATURES,
+  MAX_UNIT_PRICE_CENTS,
+  QUOTE_ITEM_KINDS,
+  QUOTE_STATES,
+  type DiagnosticNature,
+  type QuoteItemKind,
+  type QuoteState,
+} from "@reparo360/domain";
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, oneOf, updatedAt } from "./columns.js";
-import { users } from "./schema.js";
+import { memberships, users } from "./schema.js";
 import { workOrders } from "./schema-workflow.js";
 
 /** Diagnóstico técnico. Append-only: corrigir é registrar nova revisão. */
@@ -14,7 +22,7 @@ export const diagnostics = pgTable(
     tenantId: uuid("tenant_id").notNull(),
     workOrderId: uuid("work_order_id").notNull(),
     revision: integer("revision").notNull(),
-    nature: text("nature").notNull(),
+    nature: text("nature").notNull().$type<DiagnosticNature>(),
     symptoms: text("symptoms").notNull(),
     checksPerformed: text("checks_performed").notNull(),
     findings: text("findings"),
@@ -25,7 +33,9 @@ export const diagnostics = pgTable(
   },
   (t) => [
     foreignKey({ name: "diagnostics_work_order_fk", columns: [t.tenantId, t.workOrderId], foreignColumns: [workOrders.tenantId, workOrders.id] }),
+    foreignKey({ name: "diagnostics_author_membership_fk", columns: [t.tenantId, t.authorId], foreignColumns: [memberships.tenantId, memberships.userId] }),
     unique("diagnostics_tenant_id_key").on(t.tenantId, t.id),
+    unique("diagnostics_tenant_order_id_unique").on(t.tenantId, t.workOrderId, t.id),
     unique("diagnostics_order_revision_key").on(t.tenantId, t.workOrderId, t.revision),
     check("diagnostics_nature_ck", oneOf(t.nature, DIAGNOSTIC_NATURES)),
     // Suspeita e confirmado precisam dizer qual é o defeito; só o inconclusivo pode omitir.
@@ -41,7 +51,7 @@ export const quoteVersions = pgTable(
     tenantId: uuid("tenant_id").notNull(),
     workOrderId: uuid("work_order_id").notNull(),
     number: integer("number").notNull(),
-    state: text("state").notNull().default("rascunho"),
+    state: text("state").notNull().default("rascunho").$type<QuoteState>(),
     subtotalCents: bigint("subtotal_cents", { mode: "number" }).notNull().default(0),
     discountCents: bigint("discount_cents", { mode: "number" }).notNull().default(0),
     totalCents: bigint("total_cents", { mode: "number" }).notNull().default(0),
@@ -63,7 +73,10 @@ export const quoteVersions = pgTable(
   },
   (t) => [
     foreignKey({ name: "quote_versions_work_order_fk", columns: [t.tenantId, t.workOrderId], foreignColumns: [workOrders.tenantId, workOrders.id] }),
-    foreignKey({ name: "quote_versions_diagnostic_fk", columns: [t.tenantId, t.basedOnDiagnosticId], foreignColumns: [diagnostics.tenantId, diagnostics.id] }),
+    foreignKey({ name: "quote_versions_diagnostic_fk", columns: [t.tenantId, t.workOrderId, t.basedOnDiagnosticId], foreignColumns: [diagnostics.tenantId, diagnostics.workOrderId, diagnostics.id] }),
+    foreignKey({ name: "quote_versions_created_by_membership_fk", columns: [t.tenantId, t.createdBy], foreignColumns: [memberships.tenantId, memberships.userId] }),
+    foreignKey({ name: "quote_versions_submitted_by_membership_fk", columns: [t.tenantId, t.submittedBy], foreignColumns: [memberships.tenantId, memberships.userId] }),
+    foreignKey({ name: "quote_versions_suspicion_by_membership_fk", columns: [t.tenantId, t.suspicionAuthorizedBy], foreignColumns: [memberships.tenantId, memberships.userId] }),
     unique("quote_versions_tenant_id_key").on(t.tenantId, t.id),
     unique("quote_versions_order_number_key").on(t.tenantId, t.workOrderId, t.number),
     // No máximo uma versão aberta (rascunho ou enviada) por OS.
@@ -71,7 +84,7 @@ export const quoteVersions = pgTable(
     index("quote_versions_due_idx").on(t.tenantId, t.state, t.validUntil),
     check("quote_versions_state_ck", oneOf(t.state, QUOTE_STATES)),
     check("quote_versions_money_ck", sql`${t.subtotalCents} >= 0 and ${t.discountCents} >= 0 and ${t.discountCents} <= ${t.subtotalCents} and ${t.totalCents} = ${t.subtotalCents} - ${t.discountCents}`),
-    check("quote_versions_days_ck", sql`${t.estimatedDays} is null or ${t.estimatedDays} > 0`),
+    check("quote_versions_days_ck", sql`${t.estimatedDays} is null or (${t.estimatedDays} >= 1 and ${t.estimatedDays} <= 365)`),
     // Quem saiu do rascunho tem prazo, condições e base de diagnóstico.
     check("quote_versions_sent_ck", sql`${t.state} = 'rascunho' or (${t.validUntil} is not null and ${t.paymentTerms} is not null and ${t.estimatedDays} is not null and ${t.basedOnDiagnosticId} is not null and ${t.submittedAt} is not null)`),
   ],
@@ -84,7 +97,7 @@ export const quoteItems = pgTable(
     tenantId: uuid("tenant_id").notNull(),
     quoteVersionId: uuid("quote_version_id").notNull(),
     position: integer("position").notNull(),
-    kind: text("kind").notNull(),
+    kind: text("kind").notNull().$type<QuoteItemKind>(),
     description: text("description").notNull(),
     quantity: integer("quantity").notNull(),
     unitPriceCents: bigint("unit_price_cents", { mode: "number" }).notNull(),
@@ -93,35 +106,7 @@ export const quoteItems = pgTable(
     foreignKey({ name: "quote_items_version_fk", columns: [t.tenantId, t.quoteVersionId], foreignColumns: [quoteVersions.tenantId, quoteVersions.id] }),
     unique("quote_items_version_position_key").on(t.tenantId, t.quoteVersionId, t.position),
     check("quote_items_kind_ck", oneOf(t.kind, QUOTE_ITEM_KINDS)),
-    check("quote_items_values_ck", sql`${t.quantity} > 0 and ${t.quantity} <= 1000 and ${t.unitPriceCents} >= 0`),
+    check("quote_items_values_ck", sql`${t.quantity} > 0 and ${t.quantity} <= 1000 and ${t.unitPriceCents} >= 0 and ${t.unitPriceCents} <= ${sql.raw(String(MAX_UNIT_PRICE_CENTS))}`),
   ],
 );
 
-/** Decisão sobre uma versão específica. Uma por versão: dá idempotência real. */
-export const quoteDecisions = pgTable(
-  "quote_decisions",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    tenantId: uuid("tenant_id").notNull(),
-    quoteVersionId: uuid("quote_version_id").notNull(),
-    decision: text("decision").notNull(),
-    /** "remoto" existe no esquema mas não é gravado até a decisão P-03. */
-    channel: text("channel").notNull(),
-    /** Funcionário que registrou a decisão presencial. Nulo na decisão remota (vale `verificationId`). */
-    decidedBy: uuid("decided_by").references(() => users.id),
-    /** Código do consumidor consumido nesta decisão (canal remoto). */
-    verificationId: uuid("verification_id"),
-    /** Nome de quem decidiu pelo cliente (aprovação presencial). */
-    confirmedByName: text("confirmed_by_name").notNull(),
-    note: text("note"),
-    partUnavailable: boolean("part_unavailable").notNull().default(false),
-    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    foreignKey({ name: "quote_decisions_version_fk", columns: [t.tenantId, t.quoteVersionId], foreignColumns: [quoteVersions.tenantId, quoteVersions.id] }),
-    unique("quote_decisions_one_per_version").on(t.tenantId, t.quoteVersionId),
-    check("quote_decisions_decision_ck", oneOf(t.decision, ["aprovado", "recusado"])),
-    check("quote_decisions_channel_ck", oneOf(t.channel, ["presencial", "remoto"])),
-    check("quote_decisions_who_ck", sql`(${t.channel} = 'presencial' and ${t.decidedBy} is not null and ${t.verificationId} is null) or (${t.channel} = 'remoto' and ${t.decidedBy} is null and ${t.verificationId} is not null)`),
-  ],
-);

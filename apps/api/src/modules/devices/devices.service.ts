@@ -4,6 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import type { AuthContext } from "../../auth-context.js";
 import { HttpError } from "../../http-error.js";
 import type { AppServices } from "../../services.js";
+import { ctxOf } from "../shared/context.js";
 
 export interface DeviceDto {
   id: string;
@@ -31,7 +32,6 @@ export const toDeviceDto = (row: DeviceRow): DeviceDto => ({
   notes: row.notes,
 });
 
-const ctxOf = (auth: AuthContext) => ({ tenantId: auth.tenantId, userId: auth.userId });
 const customerNotFound = () => new HttpError(404, "CLIENTE_NAO_ENCONTRADO", "Cliente não encontrado.");
 const deviceNotFound = () => new HttpError(404, "EQUIPAMENTO_NAO_ENCONTRADO", "Equipamento não encontrado.");
 
@@ -59,7 +59,12 @@ export async function createDevice(deps: AppServices, auth: AuthContext, custome
   });
 }
 
-export async function listDevices(deps: AppServices, auth: AuthContext, customerId: string): Promise<DeviceDto[]> {
+export async function listDevices(
+  deps: AppServices,
+  auth: AuthContext,
+  customerId: string,
+  page: { limit: number; offset: number } = { limit: 100, offset: 0 },
+): Promise<DeviceDto[]> {
   return withContext(deps.pool, ctxOf(auth), async (db) => {
     const [customer] = await db
       .select({ id: schema.customers.id })
@@ -72,7 +77,8 @@ export async function listDevices(deps: AppServices, auth: AuthContext, customer
       .from(schema.devices)
       .where(and(eq(schema.devices.tenantId, auth.tenantId), eq(schema.devices.customerId, customerId)))
       .orderBy(asc(schema.devices.createdAt), asc(schema.devices.id))
-      .limit(100);
+      .limit(page.limit)
+      .offset(page.offset);
     return rows.map(toDeviceDto);
   });
 }

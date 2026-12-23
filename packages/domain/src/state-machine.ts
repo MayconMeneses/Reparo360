@@ -54,11 +54,6 @@ export type TransitionAction = (typeof TRANSITION_RULES)[number]["action"];
 
 export const TRANSITION_ACTIONS = TRANSITION_RULES.map((r) => r.action) as [TransitionAction, ...TransitionAction[]];
 
-export const DIRECT_ACTIONS = TRANSITION_RULES.filter((r) => r.mode === "direct").map((r) => r.action) as [
-  TransitionAction,
-  ...TransitionAction[],
-];
-
 const BY_ACTION = new Map<string, TransitionRule>(TRANSITION_RULES.map((r) => [r.action, r]));
 
 export function ruleFor(action: string): TransitionRule | undefined {

@@ -22,6 +22,7 @@ export async function latestTestRound(db: Db, order: WorkOrderRow): Promise<Arra
     .where(and(
       eq(schema.testChecks.tenantId, order.tenantId),
       eq(schema.testChecks.workOrderId, order.id),
+      eq(schema.testChecks.cycle, order.testCycle),
       eq(schema.testChecks.round, last.round),
     ));
 }

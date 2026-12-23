@@ -13,13 +13,14 @@ export const passwordTokens = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").notNull().references(() => users.id),
     tokenHash: text("token_hash").notNull().unique(),
-    purpose: text("purpose").notNull(),
+    purpose: text("purpose").notNull().$type<"redefinicao" | "convite">(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
     index("password_tokens_user_idx").on(t.userId, t.createdAt),
+    index("password_tokens_purpose_idx").on(t.purpose),
     check("password_tokens_purpose_ck", oneOf(t.purpose, ["redefinicao", "convite"])),
   ],
 );

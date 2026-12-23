@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { schema, withContext } from "@reparo360/database";
+import { schema, withContext, type Db } from "@reparo360/database";
 import { tenantCanOperate, type TenantRole, type TenantStatus } from "@reparo360/domain";
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type pg from "pg";
 import { recordAudit } from "../../audit.js";
 import type { AuthContext } from "../../auth-context.js";
@@ -16,6 +16,9 @@ export interface AuthServiceDeps {
   pool: pg.Pool;
   /** Falhas de login por IP e conta. Opcional só para chamadas internas de teste. */
   loginThrottle?: FailureThrottle;
+  /** Falhas de confirmação/troca de senha por conta. Opcional só para chamadas internas de teste. */
+  reauthThrottle?: FailureThrottle;
+  clock?: () => Date;
 }
 
 export interface RequestMeta {
@@ -88,7 +91,7 @@ export async function login(
 
   const token = newToken();
   const csrfToken = newToken();
-  const expiresAt = new Date(Date.now() + deps.config.sessionTtlMs);
+  const expiresAt = new Date((deps.clock?.() ?? new Date()).getTime() + deps.config.sessionTtlMs);
   const tenantId = chosen.tenantId;
   await withContext(deps.pool, { tenantId, userId }, async (db) => {
     await db.insert(schema.sessions).values({
@@ -114,6 +117,10 @@ export async function logout(deps: AuthServiceDeps, auth: AuthContext, meta: Req
 
 /** Reconfirma a senha e renova a janela de autenticação recente da sessão. */
 export async function reauthenticate(deps: AuthServiceDeps, auth: AuthContext, password: string, meta: RequestMeta): Promise<void> {
+  const key = `reauth|${auth.userId}`;
+  if (deps.reauthThrottle?.isBlocked(key)) {
+    throw new HttpError(429, "MUITAS_TENTATIVAS", "Muitas tentativas. Aguarde e tente novamente.");
+  }
   const ok = await withContext(deps.pool, { tenantId: auth.tenantId, userId: auth.userId }, async (db) => {
     const [user] = await db.select({ hash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.id, auth.userId)).limit(1);
     const valid = await verifyPassword(user?.hash ?? null, password);
@@ -125,10 +132,14 @@ export async function reauthenticate(deps: AuthServiceDeps, auth: AuthContext, p
       correlationId: meta.correlationId,
       ip: meta.ip,
     });
-    if (valid) await db.update(schema.sessions).set({ lastAuthAt: new Date() }).where(eq(schema.sessions.id, auth.sessionId));
+    if (valid) await db.update(schema.sessions).set({ lastAuthAt: deps.clock?.() ?? new Date() }).where(eq(schema.sessions.id, auth.sessionId));
     return valid;
   });
-  if (!ok) throw new HttpError(401, "SENHA_INVALIDA", "Senha incorreta.");
+  if (!ok) {
+    deps.reauthThrottle?.fail(key);
+    throw new HttpError(401, "SENHA_INVALIDA", "Senha incorreta.");
+  }
+  deps.reauthThrottle?.reset(key);
 }
 
 /** Troca a própria senha. Encerra as outras sessões da conta e tira a marca de senha temporária. */
@@ -136,14 +147,21 @@ export async function changePassword(deps: AuthServiceDeps, auth: AuthContext, i
   if (input.newPassword === input.currentPassword) {
     throw new HttpError(422, "SENHA_IGUAL", "A nova senha precisa ser diferente da atual.");
   }
+  const key = `reauth|${auth.userId}`;
+  if (deps.reauthThrottle?.isBlocked(key)) {
+    throw new HttpError(429, "MUITAS_TENTATIVAS", "Muitas tentativas. Aguarde e tente novamente.");
+  }
   const newHash = await hashPassword(input.newPassword);
   const ok = await withContext(deps.pool, { tenantId: auth.tenantId, userId: auth.userId }, async (db) => {
     const [user] = await db.select({ hash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.id, auth.userId)).limit(1);
     const valid = await verifyPassword(user?.hash ?? null, input.currentPassword);
     if (valid) {
-      await db.update(schema.users).set({ passwordHash: newHash, mustChangePassword: false, updatedAt: new Date() }).where(eq(schema.users.id, auth.userId));
-      await db.update(schema.sessions).set({ revokedAt: new Date() })
-        .where(and(eq(schema.sessions.userId, auth.userId), ne(schema.sessions.id, auth.sessionId), isNull(schema.sessions.revokedAt)));
+      const now = deps.clock?.() ?? new Date();
+      await db.update(schema.users).set({ passwordHash: newHash, mustChangePassword: false, updatedAt: now }).where(eq(schema.users.id, auth.userId));
+      // A função revoga em TODOS os tenants (a RLS sozinha limitaria ao atual) e mantém esta sessão.
+      await db.execute(sql`SELECT app_revoke_other_user_sessions(${auth.userId}::uuid, ${auth.sessionId}::uuid)`);
+      // Um link de convite/redefinição pendente não pode reabrir a conta depois da troca.
+      await db.execute(sql`SELECT app_invalidate_password_tokens(${auth.userId}::uuid)`);
     }
     await recordAudit(db, {
       tenantId: auth.tenantId, actorUserId: auth.userId, action: "password_changed", outcome: valid ? "ok" : "negado",
@@ -151,7 +169,11 @@ export async function changePassword(deps: AuthServiceDeps, auth: AuthContext, i
     });
     return valid;
   });
-  if (!ok) throw new HttpError(401, "SENHA_INVALIDA", "Senha atual incorreta.");
+  if (!ok) {
+    deps.reauthThrottle?.fail(key);
+    throw new HttpError(401, "SENHA_INVALIDA", "Senha atual incorreta.");
+  }
+  deps.reauthThrottle?.reset(key);
 }
 
 export interface ProvisionInput {
@@ -165,8 +187,13 @@ export interface ProvisionInput {
   mustChangePassword?: boolean;
 }
 
+export interface ProvisionHooks {
+  /** Roda DENTRO da transação do provisionamento (ex.: auditoria do Master). */
+  afterProvision?: (db: Db, ids: { tenantId: string; userId: string }) => Promise<void>;
+}
+
 /** Cria empresa, proprietário e vínculo numa única transação: nunca fica empresa pela metade. */
-export async function provisionTenant(deps: AuthServiceDeps, input: ProvisionInput, meta: RequestMeta) {
+export async function provisionTenant(deps: AuthServiceDeps, input: ProvisionInput, meta: RequestMeta, hooks?: ProvisionHooks) {
   const tenantId = randomUUID();
   const userId = randomUUID();
   const passwordHash = await hashPassword(input.ownerPassword);
@@ -191,6 +218,7 @@ export async function provisionTenant(deps: AuthServiceDeps, input: ProvisionInp
         correlationId: meta.correlationId,
         ip: meta.ip,
       });
+      await hooks?.afterProvision?.(db, { tenantId, userId });
     });
   } catch (error) {
     if (isUniqueViolation(error)) throw new HttpError(409, "EMAIL_JA_CADASTRADO", "Este e-mail já está cadastrado.");

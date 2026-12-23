@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError } from "./api";
+import { api, ApiError, errorMessage } from "./api";
 
 export type Remote<T> = { status: "loading" } | { status: "error"; message: string; code?: string } | { status: "ready"; data: T };
 
@@ -22,7 +22,7 @@ export function useApi<T>(path: string | null): Remote<T> & { reload: () => void
       (data) => { loadedPath.current = path; setState({ status: "ready", data }); },
       (error: unknown) => {
         if (controller.signal.aborted) return;
-        setState({ status: "error", message: error instanceof ApiError ? error.message : "Falha de conexão. Tente novamente.", code: error instanceof ApiError ? error.code : undefined });
+        setState({ status: "error", message: errorMessage(error), code: error instanceof ApiError ? error.code : undefined });
       },
     );
     return () => controller.abort();

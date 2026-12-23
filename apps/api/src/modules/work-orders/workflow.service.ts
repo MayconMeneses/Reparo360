@@ -3,6 +3,7 @@ import { ruleFor, type TransitionAction } from "@reparo360/domain";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { recordAudit } from "../../audit.js";
 import type { AuthContext } from "../../auth-context.js";
+import { ctxOf } from "../shared/context.js";
 import { HttpError } from "../../http-error.js";
 import type { AppServices } from "../../services.js";
 import type { RequestMeta } from "../identity/auth.service.js";
@@ -10,8 +11,6 @@ import { addEvent, loadOrderForActor, lockOrderById, orderNotFound } from "./acc
 import { assertPreconditions } from "./preconditions.js";
 import { applyTransition, assertTransitionAllowed } from "./transitions.js";
 import { assertAssignableTechnician } from "./work-orders.service.js";
-
-const ctxOf = (auth: AuthContext) => ({ tenantId: auth.tenantId, userId: auth.userId });
 
 export async function transitionOrder(
   deps: AppServices,

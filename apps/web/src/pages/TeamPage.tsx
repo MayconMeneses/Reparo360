@@ -12,6 +12,7 @@ interface Member { userId: string; name: string; email: string; role: TenantRole
 
 const NEED_REAUTH = "REAUTENTICACAO_NECESSARIA";
 const isReauth = (error: unknown) => error instanceof ApiError && error.code === NEED_REAUTH;
+const MEMBER_STATUS_LABEL: Record<string, string> = { ativo: "Ativo", desativado: "Desativado", pendente: "Convite pendente" };
 
 /** Operações de equipe exigem senha recente. Pede a senha e, se correta, o servidor renova a janela. */
 function ReauthPrompt({ onDone }: { onDone: () => void }) {
@@ -37,7 +38,7 @@ function NewMemberForm({ allowed, onSaved, onNeedReauth }: { allowed: TenantRole
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<TenantRole>(allowed[0] ?? "atendente");
+  const [role, setRole] = useState<TenantRole>(allowed.includes("atendente") ? "atendente" : (allowed[0] ?? "atendente"));
   const [invite, setInvite] = useState(false);
   const options = useAuthOptions();
   const { run, busy, message } = useAction();
@@ -133,7 +134,7 @@ export function TeamPage() {
                   { header: "Nome", render: (m) => m.name },
                   { header: "E-mail", render: (m) => m.email },
                   { header: "Função", render: (m) => ROLE_LABEL[m.role] ?? m.role },
-                  { header: "Situação", render: (m) => (m.status === "ativo" ? "Ativo" : "Desativado") },
+                  { header: "Situação", render: (m) => MEMBER_STATUS_LABEL[m.status] ?? m.status },
                   { header: "Ações", render: (m) => <MemberRow member={m} me={{ userId: me.user.id, role: me.role }} onChanged={state.reload} onNeedReauth={() => setReauth(true)} /> },
                 ]}
               />

@@ -3,7 +3,7 @@ import { Message, TextField } from "../ui/form";
 
 type Notice = { kind: "ok" | "error"; text: string } | null;
 
-async function portalPost(token: string, path: string, body: object): Promise<{ ok: boolean; data: { error?: { message?: string } } }> {
+async function portalPost(token: string, path: string, body: object): Promise<{ ok: boolean; data: { error?: { code?: string; message?: string } } }> {
   try {
     const response = await fetch(`/api/v1/portal/${path}`, {
       method: "POST",
@@ -11,7 +11,7 @@ async function portalPost(token: string, path: string, body: object): Promise<{ 
       credentials: "omit",
       body: JSON.stringify(body),
     });
-    const data = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
+    const data = (await response.json().catch(() => ({}))) as { error?: { code?: string; message?: string } };
     return { ok: response.ok, data };
   } catch {
     return { ok: false, data: { error: { message: "Não foi possível conectar agora. Tente novamente em instantes." } } };
@@ -50,6 +50,8 @@ export function PortalDecision({ token, emailHint, onDecided }: { token: string;
       onDecided();
     } else {
       setNotice({ kind: "error", text: result.data.error?.message ?? "Não foi possível registrar a decisão." });
+      // O orçamento mudou (nova versão) ou venceu: recarrega para mostrar a situação real.
+      if (["ORCAMENTO_MUDOU", "ORCAMENTO_EXPIRADO"].includes(result.data.error?.code ?? "")) onDecided();
     }
   }
 

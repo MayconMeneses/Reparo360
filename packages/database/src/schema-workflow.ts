@@ -6,7 +6,11 @@ import {
   DEVICE_CATEGORIES,
   WORK_ORDER_PRIORITIES,
   WORK_ORDER_STATES,
+  type AttachmentType,
   type ChecklistResult,
+  type DeviceCategory,
+  type WorkOrderPriority,
+  type WorkOrderState,
 } from "@reparo360/domain";
 import { sql } from "drizzle-orm";
 import {
@@ -44,6 +48,8 @@ export const customers = pgTable(
     unique("customers_tenant_id_key").on(t.tenantId, t.id),
     index("customers_tenant_phone_idx").on(t.tenantId, t.phone),
     index("customers_tenant_created_idx").on(t.tenantId, t.createdAt, t.id),
+    check("customers_phone_ck", sql`${t.phone} ~ '^[0-9]{10,11}$'`),
+    check("customers_email_ck", sql`${t.email} is null or ${t.email} = lower(${t.email})`),
   ],
 );
 
@@ -53,7 +59,7 @@ export const devices = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     tenantId: uuid("tenant_id").notNull(),
     customerId: uuid("customer_id").notNull(),
-    category: text("category").notNull(),
+    category: text("category").notNull().$type<DeviceCategory>(),
     brand: text("brand").notNull(),
     model: text("model").notNull(),
     color: text("color"),
@@ -93,8 +99,8 @@ export const workOrders = pgTable(
     customerId: uuid("customer_id").notNull(),
     deviceId: uuid("device_id").notNull(),
     reportedDefect: text("reported_defect").notNull(),
-    state: text("state").notNull().default("RECEBIDA"),
-    priority: text("priority").notNull().default("normal"),
+    state: text("state").notNull().default("RECEBIDA").$type<WorkOrderState>(),
+    priority: text("priority").notNull().default("normal").$type<WorkOrderPriority>(),
     technicianId: uuid("technician_id"),
     openedBy: uuid("opened_by").notNull().references(() => users.id),
     /** Controle otimista: toda alteração incrementa; o cliente informa a versão que viu. */
@@ -111,6 +117,7 @@ export const workOrders = pgTable(
   },
   (t) => [
     foreignKey({ name: "work_orders_origin_fk", columns: [t.tenantId, t.originWorkOrderId], foreignColumns: [t.tenantId, t.id] }),
+    foreignKey({ name: "work_orders_opened_by_membership_fk", columns: [t.tenantId, t.openedBy], foreignColumns: [memberships.tenantId, memberships.userId] }),
     foreignKey({
       name: "work_orders_device_fk",
       columns: [t.tenantId, t.customerId, t.deviceId],
@@ -128,6 +135,8 @@ export const workOrders = pgTable(
     index("work_orders_tenant_technician_idx").on(t.tenantId, t.technicianId),
     check("work_orders_state_ck", oneOf(t.state, WORK_ORDER_STATES)),
     check("work_orders_priority_ck", oneOf(t.priority, WORK_ORDER_PRIORITIES)),
+    check("work_orders_origin_ck", sql`${t.originWorkOrderId} is null or ${t.originWorkOrderId} <> ${t.id}`),
+    check("work_orders_cycles_ck", sql`${t.repairCycle} >= 0 and ${t.testCycle} >= 0`),
   ],
 );
 
@@ -148,6 +157,7 @@ export const intakeInspections = pgTable(
   },
   (t) => [
     foreignKey({ name: "intake_work_order_fk", columns: [t.tenantId, t.workOrderId], foreignColumns: [workOrders.tenantId, workOrders.id] }),
+    foreignKey({ name: "intake_received_by_membership_fk", columns: [t.tenantId, t.receivedBy], foreignColumns: [memberships.tenantId, memberships.userId] }),
     unique("intake_tenant_work_order_key").on(t.tenantId, t.workOrderId),
   ],
 );
@@ -160,17 +170,18 @@ export const workOrderEvents = pgTable(
     tenantId: uuid("tenant_id").notNull(),
     workOrderId: uuid("work_order_id").notNull(),
     type: text("type").notNull(),
-    fromState: text("from_state"),
-    toState: text("to_state"),
+    fromState: text("from_state").$type<WorkOrderState>(),
+    toState: text("to_state").$type<WorkOrderState>(),
     /** Nulo apenas em eventos do sistema (expiração automática); nunca se atribui a uma pessoa que não agiu. */
     actorUserId: uuid("actor_user_id").references(() => users.id),
     reason: text("reason"),
     /** Quem originou o evento: equipe (com ator), sistema (expiração) ou cliente (decisão verificada por código). */
-    origin: text("origin").notNull().default("equipe"),
+    origin: text("origin").notNull().default("equipe").$type<"equipe" | "sistema" | "cliente">(),
     createdAt: createdAt(),
   },
   (t) => [
     foreignKey({ name: "events_work_order_fk", columns: [t.tenantId, t.workOrderId], foreignColumns: [workOrders.tenantId, workOrders.id] }),
+    foreignKey({ name: "events_actor_membership_fk", columns: [t.tenantId, t.actorUserId], foreignColumns: [memberships.tenantId, memberships.userId] }),
     index("events_work_order_idx").on(t.tenantId, t.workOrderId, t.createdAt),
     // Apoia o dashboard: eventos da empresa por período.
     index("events_tenant_created_idx").on(t.tenantId, t.createdAt),
@@ -187,7 +198,7 @@ export const attachments = pgTable(
     workOrderId: uuid("work_order_id").notNull(),
     /** Chave gerada pelo servidor (nunca derivada do nome enviado). */
     storageKey: text("storage_key").notNull().unique(),
-    contentType: text("content_type").notNull(),
+    contentType: text("content_type").notNull().$type<AttachmentType>(),
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
     sha256: text("sha256").notNull(),
     uploadedBy: uuid("uploaded_by").notNull().references(() => users.id),
@@ -197,7 +208,11 @@ export const attachments = pgTable(
   },
   (t) => [
     foreignKey({ name: "attachments_work_order_fk", columns: [t.tenantId, t.workOrderId], foreignColumns: [workOrders.tenantId, workOrders.id] }),
+    foreignKey({ name: "attachments_uploaded_by_membership_fk", columns: [t.tenantId, t.uploadedBy], foreignColumns: [memberships.tenantId, memberships.userId] }),
+    foreignKey({ name: "attachments_deleted_by_membership_fk", columns: [t.tenantId, t.deletedBy], foreignColumns: [memberships.tenantId, memberships.userId] }),
     index("attachments_work_order_idx").on(t.tenantId, t.workOrderId),
     check("attachments_type_ck", oneOf(t.contentType, ATTACHMENT_TYPES)),
+    check("attachments_size_ck", sql`${t.sizeBytes} > 0 and ${t.sizeBytes} <= 8388608`),
+    check("attachments_sha256_ck", sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
   ],
 );

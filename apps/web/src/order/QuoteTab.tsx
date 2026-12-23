@@ -14,7 +14,7 @@ function QuoteSummary({ quote }: { quote: Quote }) {
       <DataTable
         caption={`Itens da versão ${quote.number}`}
         rows={quote.items}
-        rowKey={(i) => `${i.kind}-${i.description}`}
+        rowKey={(i) => String(i.position)}
         empty="Sem itens."
         columns={[
           { header: "Item", render: (i) => `${i.kind === "peca" ? "Peça" : "Serviço"}: ${i.description}` },

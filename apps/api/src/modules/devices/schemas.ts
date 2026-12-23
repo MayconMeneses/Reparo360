@@ -39,3 +39,11 @@ export const updateDeviceBody = z
 
 export const deviceParams = z.strictObject({ deviceId: z.uuid() });
 export const customerDevicesParams = z.strictObject({ customerId: z.uuid() });
+
+/** Página padrão de 100 equipamentos; o teto evita resposta gigante (200). */
+export const devicesPagination = {
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+};
+
+export const listDevicesQuery = z.strictObject({ ...devicesPagination });

@@ -17,15 +17,15 @@ const asAppA = <T>(fn: (db: Db) => Promise<T>) => withContext(pools.app, { tenan
 const order = (tenantId: string, customerId: string, deviceId: string, id: string, protocol: string, userId: string, extra: object = {}) => ({
   id, tenantId, customerId, deviceId, protocol, openedBy: userId, reportedDefect: "x", ...extra,
 });
-const repair = (extra: object = {}) => ({
+const repair = (extra: object = {}): typeof schema.repairTasks.$inferInsert => ({
   tenantId: f.tenantA, workOrderId: ids.orderA, cycle: 1, procedure: "Troca de bateria", outcome: "concluido", authorId: f.userA, ...extra,
-});
-const check = (extra: object = {}) => ({
+} as typeof schema.repairTasks.$inferInsert);
+const check = (extra: object = {}): typeof schema.testChecks.$inferInsert => ({
   tenantId: f.tenantA, workOrderId: ids.orderA, cycle: 1, round: 1, item: "Carga", result: "aprovado", recordedBy: f.userA, ...extra,
-});
-const delivery = (workOrderId: string, extra: object = {}) => ({
+} as typeof schema.testChecks.$inferInsert);
+const delivery = (workOrderId: string, extra: object = {}): typeof schema.deliveries.$inferInsert => ({
   tenantId: f.tenantA, workOrderId, deliveredBy: f.userA, pickedUpByName: "Maria", confirmationMethod: "comprovante_apresentado", itemsReturned: ["carregador"], ...extra,
-});
+} as typeof schema.deliveries.$inferInsert);
 
 beforeAll(async () => {
   pools = await openPools();
@@ -61,6 +61,7 @@ describe("reparo, testes e entrega: valores e vínculos", () => {
     expect(await sqlState(asMigratorA((db) => db.insert(schema.testChecks).values(check())))).toBeUndefined();
     expect(await sqlState(asMigratorA((db) => db.insert(schema.testChecks).values(check())))).toBe("23505");
     expect(await sqlState(asMigratorA((db) => db.insert(schema.testChecks).values(check({ round: 2 }))))).toBeUndefined();
+    expect(await sqlState(asMigratorA((db) => db.insert(schema.testChecks).values(check({ cycle: 2 }))))).toBeUndefined();
   });
 
   it("uma entrega por OS", async () => {

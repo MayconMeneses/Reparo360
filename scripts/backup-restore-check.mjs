@@ -11,7 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const SOURCE = "reparo360_test";
-const RESTORED = "reparo360_restore_check";
+// Nome único por execução: o banco descartável não colide com outra execução e o DROP só apaga o que foi criado aqui.
+const RESTORED = `r360_conferencia_${process.pid}_${Date.now().toString(36)}`;
+let restoredCreated = false;
 const compose = (args, stdio = ["ignore", "pipe", "pipe"]) =>
   spawnSync("docker", ["compose", "exec", "-T", "postgres", ...args], { cwd: root, stdio, encoding: "utf8" });
 
@@ -43,8 +45,8 @@ if (dump.status !== 0) throw new Error(`pg_dump falhou: ${dump.stderr}`);
 const size = statSync(dumpFile).size;
 if (size === 0) throw new Error("dump vazio");
 
-psql("postgres", `DROP DATABASE IF EXISTS ${RESTORED}`);
-psql("postgres", `CREATE DATABASE ${RESTORED}`);
+psql("postgres", `CREATE DATABASE "${RESTORED}"`);
+restoredCreated = true;
 try {
   const input = openSync(dumpFile, "r");
   const restore = compose(["pg_restore", "-U", "postgres", "-d", RESTORED, "--no-owner", "--exit-on-error"], [input, "pipe", "pipe"]);
@@ -59,5 +61,8 @@ try {
   console.log(same ? "RESULTADO: PASS (contagens, políticas e flags de RLS idênticas)" : "RESULTADO: FAIL (divergência após restaurar)");
   process.exitCode = same ? 0 : 1;
 } finally {
-  psql("postgres", `DROP DATABASE IF EXISTS ${RESTORED}`);
+  if (restoredCreated) {
+    psql("postgres", `DROP DATABASE IF EXISTS "${RESTORED}"`);
+    restoredCreated = false;
+  }
 }

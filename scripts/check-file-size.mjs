@@ -11,6 +11,10 @@ const EXTENSIONS = new Set([".ts", ".tsx", ".mjs", ".js"]);
 
 const allowPath = join(root, "scripts", "file-size-allowlist.json");
 const allow = existsSync(allowPath) ? JSON.parse(readFileSync(allowPath, "utf8")) : {};
+if (allow === null || typeof allow !== "object" || Array.isArray(allow)) {
+  console.error("scripts/file-size-allowlist.json precisa ser um objeto {\"caminho\": \"justificativa\"}");
+  process.exit(1);
+}
 
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -38,5 +42,24 @@ for (const top of ["apps", "packages", "scripts"]) {
 
 const unjustified = offenders.filter((o) => !o.reason);
 for (const o of offenders) console.log(`${o.reason ? "justificado" : "ACIMA DO LIMITE"}  ${o.lines} linhas  ${o.rel}${o.reason ? `  (${o.reason})` : ""}`);
-console.log(`${checked} arquivos verificados; limite ${LIMIT}; ${unjustified.length} sem justificativa.`);
-process.exit(unjustified.length === 0 ? 0 : 1);
+
+// Uma entrada só vale para um arquivo que exista e que realmente passe do limite. Sem isso, renomear o arquivo ou
+// enxugá-lo deixaria uma justificativa esquecida liberando outro caminho no futuro.
+const orphanEntries = [];
+for (const [rel, reason] of Object.entries(allow)) {
+  if (typeof reason !== "string" || reason.trim() === "") {
+    orphanEntries.push(`${rel}: justificativa vazia`);
+    continue;
+  }
+  const full = join(root, rel);
+  if (!existsSync(full)) {
+    orphanEntries.push(`${rel}: arquivo não existe`);
+    continue;
+  }
+  const lines = readFileSync(full, "utf8").split("\n").length;
+  if (lines <= LIMIT) orphanEntries.push(`${rel}: ${lines} linhas, já dentro do limite ${LIMIT}`);
+}
+for (const entry of orphanEntries) console.log(`ENTRADA ÓRFÃ  ${entry}`);
+
+console.log(`${checked} arquivos verificados; limite ${LIMIT}; ${unjustified.length} sem justificativa; ${orphanEntries.length} entrada(s) órfã(s) na allowlist.`);
+process.exit(unjustified.length === 0 && orphanEntries.length === 0 ? 0 : 1);

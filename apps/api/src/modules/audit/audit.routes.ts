@@ -6,12 +6,10 @@ import { HttpError } from "../../http-error.js";
 import { requireContext } from "../../request-helpers.js";
 import type { AppServices } from "../../services.js";
 import { requireAuth } from "../../session-guard.js";
+import { DAY_MS, MAX_PERIOD_DAYS, startOfSaoPauloDay } from "../shared/dates.js";
 import { pagination } from "../shared/query.js";
 
-// Mesmo critério do dashboard: dias em São Paulo (UTC-03:00 fixo), `from` e `to` inclusivos.
-const BRT = "-03:00";
-const DAY_MS = 86_400_000;
-const MAX_PERIOD_DAYS = 366;
+// Mesmo critério do dashboard: dias em São Paulo, `from` e `to` inclusivos.
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use AAAA-MM-DD.");
 
 const listAuditQuery = z.strictObject({
@@ -33,9 +31,12 @@ function actorOf(action: string, actorName: string | null, hasActor: boolean): {
 }
 
 export async function listAudit(deps: AppServices, tenantId: string, userId: string, input: z.infer<typeof listAuditQuery>) {
-  const start = input.from ? new Date(`${input.from}T00:00:00${BRT}`) : undefined;
-  const end = input.to ? new Date(new Date(`${input.to}T00:00:00${BRT}`).getTime() + DAY_MS) : undefined;
-  if ((start && Number.isNaN(start.getTime())) || (end && Number.isNaN(end.getTime())) || (start && end && end <= start)) {
+  const startDay = input.from ? startOfSaoPauloDay(input.from) : undefined;
+  const endDay = input.to ? startOfSaoPauloDay(input.to) : undefined;
+  const start = startDay ?? undefined;
+  const end = endDay ? new Date(endDay.getTime() + DAY_MS) : undefined;
+  // Data inexistente no calendário (2026-02-30) não pode ser aceita.
+  if ((input.from && !start) || (input.to && !end) || (start && end && end <= start)) {
     throw new HttpError(400, "PERIODO_INVALIDO", "Período inválido.");
   }
   if (start && end && (end.getTime() - start.getTime()) / DAY_MS > MAX_PERIOD_DAYS) {

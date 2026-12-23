@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { Remote } from "../components/parts";
 import { formatDateTime, formatPhone } from "../format";
 import { Message, SelectField, useAction } from "../ui/form";
 import { useApi } from "../useApi";
@@ -13,21 +14,25 @@ function TechnicianAssign({ order, reload }: TabProps) {
   const technicians = useApi<{ technicians: Array<{ id: string; name: string }> }>("/technicians");
   const [value, setValue] = useState(order.technicianId ?? "");
   const { run, busy, message } = useAction();
-  if (technicians.status !== "ready") return null;
-  const current = technicians.data.technicians.find((t) => t.id === order.technicianId);
 
   return (
     <div style={{ marginTop: 12 }}>
-      <p><strong>Técnico:</strong> {order.technicianId ? current?.name ?? "atribuído" : "ainda não atribuído"}</p>
-      <div className="actions">
-        <div style={{ minWidth: 240 }}>
-          <SelectField label="Atribuir técnico" value={value} onChange={setValue} options={[{ value: "", label: "Sem técnico" }, ...technicians.data.technicians.map((t) => ({ value: t.id, label: t.name }))]} />
-        </div>
-        <button type="button" disabled={busy || value === (order.technicianId ?? "")}
-          onClick={() => void run(() => api(`/work-orders/${order.id}/technician`, { method: "PATCH", body: { technicianId: value || null, version: order.version } }), "Técnico atualizado.").then((r) => r.ok && reload())}>
-          Salvar técnico
-        </button>
-      </div>
+      <Remote state={technicians} onRetry={technicians.reload}>
+        {({ technicians: list }) => (
+          <>
+            <p><strong>Técnico:</strong> {order.technicianId ? list.find((t) => t.id === order.technicianId)?.name ?? "atribuído" : "ainda não atribuído"}</p>
+            <div className="actions">
+              <div style={{ minWidth: 240 }}>
+                <SelectField label="Atribuir técnico" value={value} onChange={setValue} options={[{ value: "", label: "Sem técnico" }, ...list.map((t) => ({ value: t.id, label: t.name }))]} />
+              </div>
+              <button type="button" disabled={busy || value === (order.technicianId ?? "")}
+                onClick={() => void run(() => api(`/work-orders/${order.id}/technician`, { method: "PATCH", body: { technicianId: value || null, version: order.version } }), "Técnico atualizado.").then((r) => r.ok && reload())}>
+                Salvar técnico
+              </button>
+            </div>
+          </>
+        )}
+      </Remote>
       <Message message={message} />
     </div>
   );

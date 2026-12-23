@@ -27,7 +27,17 @@ export function protocolYear(at: Date): number {
   return Number(new Intl.DateTimeFormat("en-CA", { timeZone: PROTOCOL_TIME_ZONE, year: "numeric" }).format(at));
 }
 
+const PROTOCOL_YEAR_MIN = 1000;
+const PROTOCOL_YEAR_MAX = 9999;
+const PROTOCOL_SEQUENCE_MAX = 999_999;
+
 /** Protocolo legível, ex.: 2026-000123. Não é credencial de acesso (RN-001). */
 export function formatProtocol(year: number, sequence: number): string {
+  if (!Number.isInteger(year) || year < PROTOCOL_YEAR_MIN || year > PROTOCOL_YEAR_MAX) {
+    throw new RangeError("Ano do protocolo deve ser inteiro de 4 dígitos (1000 a 9999).");
+  }
+  if (!Number.isInteger(sequence) || sequence < 1 || sequence > PROTOCOL_SEQUENCE_MAX) {
+    throw new RangeError("Sequência do protocolo deve ser inteira, de 1 a 999999.");
+  }
   return `${year}-${String(sequence).padStart(6, "0")}`;
 }

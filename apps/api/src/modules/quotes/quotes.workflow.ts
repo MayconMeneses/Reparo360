@@ -9,8 +9,7 @@ import type { RequestMeta } from "../identity/auth.service.js";
 import { lockOrderById, type WorkOrderRow } from "../work-orders/access.js";
 import { applyTransition } from "../work-orders/transitions.js";
 import { loadQuotes, lockOrderAndQuote, type QuoteRow } from "./quote-access.js";
-
-const ctxOf = (auth: AuthContext) => ({ tenantId: auth.tenantId, userId: auth.userId });
+import { ctxOf } from "../shared/context.js";
 
 const auditOf = (auth: AuthContext, meta: RequestMeta, action: string, quoteId: string) => ({
   tenantId: auth.tenantId,
@@ -76,7 +75,7 @@ export async function submitQuote(deps: AppServices, auth: AuthContext, quoteId:
         submittedBy: auth.userId,
         submittedAt: deps.clock(),
         revision: quote.revision + 1,
-        updatedAt: new Date(),
+        updatedAt: deps.clock(),
       })
       .where(and(eq(schema.quoteVersions.tenantId, auth.tenantId), eq(schema.quoteVersions.id, quote.id)));
     await recordAudit(db, auditOf(auth, meta, "quote_submitted", quote.id));
@@ -100,7 +99,7 @@ export async function reviseQuote(deps: AppServices, auth: AuthContext, quoteId:
     // O antigo sai de "aberto" antes de o novo nascer (índice parcial: uma versão aberta por OS).
     await db
       .update(schema.quoteVersions)
-      .set({ state: "substituido", decidedAt: deps.clock(), updatedAt: new Date() })
+      .set({ state: "substituido", decidedAt: deps.clock(), updatedAt: deps.clock() })
       .where(and(eq(schema.quoteVersions.tenantId, auth.tenantId), eq(schema.quoteVersions.id, quote.id)));
     const [fresh] = await db
       .insert(schema.quoteVersions)
@@ -133,7 +132,7 @@ export async function reviseQuote(deps: AppServices, auth: AuthContext, quoteId:
 export async function expireLocked(db: Db, deps: AppServices, order: WorkOrderRow, quote: QuoteRow): Promise<void> {
   await db
     .update(schema.quoteVersions)
-    .set({ state: "expirado", decidedAt: deps.clock(), updatedAt: new Date() })
+    .set({ state: "expirado", decidedAt: deps.clock(), updatedAt: deps.clock() })
     .where(and(eq(schema.quoteVersions.tenantId, quote.tenantId), eq(schema.quoteVersions.id, quote.id)));
   await applyTransition(db, { actor: null, order, action: "expirar_orcamento" });
   await recordAudit(db, {
@@ -199,7 +198,7 @@ export async function decideQuote(deps: AppServices, auth: AuthContext, quoteId:
     });
     await db
       .update(schema.quoteVersions)
-      .set({ state: input.decision, decidedAt: deps.clock(), updatedAt: new Date() })
+      .set({ state: input.decision, decidedAt: deps.clock(), updatedAt: deps.clock() })
       .where(and(eq(schema.quoteVersions.tenantId, auth.tenantId), eq(schema.quoteVersions.id, quote.id)));
     await recordAudit(db, auditOf(auth, meta, `quote_${input.decision}_presencial`, quote.id));
     return { kind: "decided", decision: input.decision, orderState: applied.state, orderVersion: applied.version };
@@ -210,7 +209,11 @@ export async function decideQuote(deps: AppServices, auth: AuthContext, quoteId:
  * Varre a empresa e expira orçamentos vencidos. Agendamento automático ainda não existe
  * (NOT_RUN): hoje é acionado por este método/endpoint.
  */
-export async function expireDueQuotes(deps: AppServices, auth: AuthContext): Promise<{ expired: number; failed: number }> {
+export interface ExpiryLog {
+  error(fields: object, message: string): void;
+}
+
+export async function expireDueQuotes(deps: AppServices, auth: AuthContext, log?: ExpiryLog): Promise<{ expired: number; failed: number }> {
   const due = await withContext(deps.pool, ctxOf(auth), (db) =>
     db
       .select({ id: schema.quoteVersions.id, workOrderId: schema.quoteVersions.workOrderId })
@@ -239,8 +242,13 @@ export async function expireDueQuotes(deps: AppServices, auth: AuthContext): Pro
         await expireLocked(db, deps, order, quote);
         expired += 1;
       });
-    } catch {
+    } catch (error) {
       failed += 1;
+      // Cada vencimento que não pôde ser aplicado fica identificado no log (sem dados pessoais).
+      log?.error(
+        { quoteId: item.id, orderId: item.workOrderId, reason: error instanceof Error ? error.message : String(error) },
+        "falha ao expirar orçamento vencido",
+      );
     }
   }
   return { expired, failed };

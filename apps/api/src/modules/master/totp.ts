@@ -20,23 +20,6 @@ export function base32Encode(buffer: Buffer): string {
   return out;
 }
 
-export function base32Decode(text: string): Buffer {
-  let bits = 0;
-  let value = 0;
-  const bytes: number[] = [];
-  for (const char of text.replace(/=+$/, "").toUpperCase()) {
-    const index = ALPHABET.indexOf(char);
-    if (index < 0) throw new Error("base32 inválido");
-    value = (value << 5) | index;
-    bits += 5;
-    if (bits >= 8) {
-      bytes.push((value >>> (bits - 8)) & 255);
-      bits -= 8;
-    }
-  }
-  return Buffer.from(bytes);
-}
-
 /** 160 bits, tamanho recomendado para HMAC-SHA1. */
 export const newTotpSecret = (): Buffer => randomBytes(20);
 

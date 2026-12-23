@@ -37,12 +37,12 @@ Legenda: ✔ permitido · ◐ permitido com restrição (nota) · — negado. SA
 | `document.generate` | — | ✔ | ✔ | ✔ | ◐ | T: só ordem de serviço |
 | `report.operational.read` | — | ✔ | ✔ | — | — | |
 | `audit.read` | ◐ | ✔ | ◐ | — | — | G: eventos operacionais, não de segurança |
-| `data.export` | — | ✔ | — | — | — | reautenticação |
 
 ## Regras transversais
 - Negar por padrão: permissão ausente é negada.
 - Recurso de outro tenant responde 404, igual a recurso inexistente (sem enumeração).
-- Operações sensíveis (`team.manage`, `data.export`, grants de suporte, ações SA) exigem reautenticação recente.
+- Operações sensíveis (`team.manage`, grants de suporte, ações SA) exigem reautenticação recente.
+- Não existe permissão de exportação de dados: `data.export` foi removida do domínio porque não há exportação implementada.
 - Consumidor: apenas leitura da própria OS (campos autorizados) e `quote.decision.remote` na versão vigente, após verificação.
 - Mudança de papel invalida sessões do usuário afetado.
 

@@ -1,5 +1,6 @@
 // Fase 6: administração da plataforma (Master). Identidade, sessões e desafios de MFA separados dos da empresa.
-import { bigint, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { createdAt, updatedAt } from "./columns.js";
 
 /** Operador da plataforma. A aplicação não lê esta tabela direto: só por funções restritas (migração 0011). */
@@ -12,10 +13,10 @@ export const platformAdmins = pgTable("platform_admins", {
   totpSecretEnc: text("totp_secret_enc").notNull(),
   /** Último passo de 30 s aceito: um código já usado nunca vale de novo. */
   totpLastStep: bigint("totp_last_step", { mode: "number" }).notNull().default(0),
-  status: text("status").notNull().default("ativo"),
+  status: text("status").notNull().default("ativo").$type<"ativo" | "desativado">(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}, (t) => [check("platform_admins_email_ck", sql`${t.email} = lower(${t.email})`)]);
 
 /** Etapa entre a senha e o código MFA. Só o hash do token fica aqui. */
 export const platformChallenges = pgTable(

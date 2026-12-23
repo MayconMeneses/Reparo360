@@ -1,5 +1,6 @@
 import { TENANT_ROLES } from "@reparo360/domain";
 import { z } from "zod";
+import { phone } from "../shared/schemas.js";
 
 // .strict() em tudo: campo não declarado (tenantId, role, status...) é rejeitado,
 // o que fecha o mass assignment.
@@ -22,7 +23,7 @@ export const reauthBody = z.strictObject({ password: z.string().min(1).max(128) 
 export const onboardingBody = z.strictObject({
   tenantName: z.string().trim().min(2).max(120),
   tradeName: z.string().trim().min(2).max(120).optional(),
-  phone: z.string().trim().min(8).max(30).optional(),
+  phone: phone.optional(),
   ownerName: z.string().trim().min(2).max(120),
   ownerEmail: email,
   ownerPassword: password,

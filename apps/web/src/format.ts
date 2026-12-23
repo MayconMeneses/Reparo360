@@ -35,6 +35,8 @@ export const QUOTE_STATE_LABEL: Record<string, string> = {
 
 export const ROLE_LABEL: Record<string, string> = { proprietario: "Proprietário", gerente: "Gerente", atendente: "Atendente", tecnico: "Técnico" };
 
+export const PRIORITY_LABEL: Record<string, string> = { baixa: "Baixa", normal: "Normal", alta: "Alta", urgente: "Urgente" };
+
 /** Lê o token do link do consumidor do FRAGMENTO (#t=...), que o navegador nunca envia ao servidor. */
 export function tokenFromHash(hash: string): string | null {
   const match = /^#t=([A-Za-z0-9_-]{20,100})$/.exec(hash);

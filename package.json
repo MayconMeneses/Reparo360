@@ -14,6 +14,7 @@
     "db:generate": "pnpm --filter @reparo360/database db:generate",
     "db:migrate": "pnpm --filter @reparo360/database db:migrate",
     "loc:check": "node scripts/check-file-size.mjs",
+    "icons:generate": "node scripts/generate-icons.mjs",
     "master:create": "pnpm --filter @reparo360/api master:create",
     "backup": "node scripts/backup.mjs",
     "backup:verify": "node scripts/restore-verify.mjs",
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.0",
     "eslint": "^9.39.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.72.1"
   }

@@ -47,7 +47,7 @@ describe("convite por e-mail na tela de equipe", () => {
     await waitFor(() => expect(calls.some((c) => c.url === "/api/v1/team/members")).toBe(true));
     const post = calls.find((c) => c.url === "/api/v1/team/members")!;
     const body = JSON.parse(String(post.init.body));
-    expect(body).toEqual({ name: "Bia Nova", email: "bia@t.invalid", role: "proprietario", inviteByEmail: true });
+    expect(body).toEqual({ name: "Bia Nova", email: "bia@t.invalid", role: "atendente", inviteByEmail: true });
     expect(await screen.findByText("Convite enviado por e-mail.")).toBeTruthy();
   });
 });

@@ -8,9 +8,9 @@ import type { AppServices } from "../../services.js";
 import type { RequestMeta } from "../identity/auth.service.js";
 import { addEvent, loadOrderForActor, orderNotFound } from "./access.js";
 import type { OpenWorkOrderInput } from "./schemas.js";
+import { ctxOf } from "../shared/context.js";
 
 const IDEMPOTENCY_CONSTRAINT = "work_orders_tenant_idempotency_key";
-const ctxOf = (auth: AuthContext) => ({ tenantId: auth.tenantId, userId: auth.userId });
 
 export interface OpenedOrder {
   id: string;
@@ -75,13 +75,49 @@ async function findByIdempotencyKey(db: Db, tenantId: string, key: string) {
   return row;
 }
 
-function replayOf(existing: typeof schema.workOrders.$inferSelect, input: OpenWorkOrderInput): OpenedOrder {
+async function findInspection(db: Db, tenantId: string, workOrderId: string) {
+  const [row] = await db
+    .select()
+    .from(schema.intakeInspections)
+    .where(and(eq(schema.intakeInspections.tenantId, tenantId), eq(schema.intakeInspections.workOrderId, workOrderId)))
+    .limit(1);
+  return row;
+}
+
+const sameList = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((value, index) => value === right[index]);
+
+function sameInspection(
+  existing: typeof schema.intakeInspections.$inferSelect | undefined,
+  input: OpenWorkOrderInput["inspection"],
+): boolean {
+  if (!existing) return false;
+  const checklist = existing.checklist ?? [];
+  return (
+    existing.physicalCondition === input.physicalCondition &&
+    existing.passwordInformed === input.passwordInformed &&
+    sameList(existing.accessories ?? [], input.accessories) &&
+    checklist.length === input.checklist.length &&
+    checklist.every((line, index) => line.item === input.checklist[index]?.item && line.result === input.checklist[index]?.result)
+  );
+}
+
+/** Replay só quando TODO o payload coincide: reaproveitar a chave para outro conteúdo é conflito. */
+function replayOf(
+  existing: typeof schema.workOrders.$inferSelect,
+  inspection: typeof schema.intakeInspections.$inferSelect | undefined,
+  input: OpenWorkOrderInput,
+): OpenedOrder {
   const same =
     existing.customerId === input.customerId &&
     existing.deviceId === input.deviceId &&
-    existing.reportedDefect === input.reportedDefect;
+    existing.reportedDefect === input.reportedDefect &&
+    existing.priority === input.priority &&
+    (existing.technicianId ?? null) === (input.technicianId ?? null) &&
+    (existing.originWorkOrderId ?? null) === (input.originWorkOrderId ?? null) &&
+    sameInspection(inspection, input.inspection);
   if (!same) {
-    throw new HttpError(422, "CHAVE_DE_IDEMPOTENCIA_REUTILIZADA", "Esta chave já foi usada em outra requisição.");
+    throw new HttpError(409, "CHAVE_DE_IDEMPOTENCIA_REUTILIZADA", "Esta chave já foi usada em outra requisição.");
   }
   return { id: existing.id, protocol: existing.protocol, version: existing.version, replay: true };
 }
@@ -97,7 +133,7 @@ export async function openWorkOrder(
     return await withContext(deps.pool, ctxOf(auth), async (db) => {
       if (idempotencyKey) {
         const existing = await findByIdempotencyKey(db, auth.tenantId, idempotencyKey);
-        if (existing) return replayOf(existing, input);
+        if (existing) return replayOf(existing, await findInspection(db, auth.tenantId, existing.id), input);
       }
 
       const [customer] = await db
@@ -165,7 +201,7 @@ export async function openWorkOrder(
       return withContext(deps.pool, ctxOf(auth), async (db) => {
         const existing = await findByIdempotencyKey(db, auth.tenantId, idempotencyKey);
         if (!existing) throw error;
-        return replayOf(existing, input);
+        return replayOf(existing, await findInspection(db, auth.tenantId, existing.id), input);
       });
     }
     throw error;
