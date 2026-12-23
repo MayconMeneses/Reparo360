@@ -2,6 +2,9 @@
 
 **Gestão de assistências técnicas com rastreabilidade de ordens de serviço, QR Code e portal de acompanhamento.**
 
+> **Histórico:** este projeto foi o modelo inicial de outro sistema, que segue em evolução. Está parado e fica aqui como referência.  
+> **English:** *Archived reference: this was the initial model for another system, which continues to evolve.*
+
 > **Status:** projeto em desenvolvimento e validação técnica. O sistema ainda **não está pronto para operação comercial com dados reais**, e há decisões de implantação, segurança e revisão jurídica pendentes.  
 > **English:** Repair-shop management platform with work-order tracking, QR codes and a read-only customer portal. **Work in progress; not production-ready.**
 
