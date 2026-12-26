@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**", "**/migrations/**", "backups/**"] },
+  { ignores: ["**/dist/**", "**/node_modules/**", "**/migrations/**", "backups/**", "tools/mm-code-atlas/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

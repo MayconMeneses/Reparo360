@@ -1,0 +1,28 @@
+{
+  "titulo": { "pt-BR": "Arquitetura: Reparo360", "en": "Architecture: Reparo360" },
+  "grupos": {
+    "telas": { "nome": { "pt-BR": "Telas", "en": "Screens" }, "cor": "#78b8f0" },
+    "servidor": { "nome": { "pt-BR": "Servidor", "en": "Server" }, "cor": "#6fe3b4" },
+    "regras": { "nome": { "pt-BR": "Regras de negócio", "en": "Business rules" }, "cor": "#a48ee8" },
+    "dados": { "nome": { "pt-BR": "Dados", "en": "Data" }, "cor": "#f2ab4b" },
+    "testes": { "nome": { "pt-BR": "Testes", "en": "Tests" }, "cor": "#e58aa5" },
+    "apoio": { "nome": { "pt-BR": "Ferramentas", "en": "Tools" }, "cor": "#9fb0c4" }
+  },
+  "modulos": [
+    { "nome": { "pt-BR": "Páginas", "en": "Pages" }, "grupo": "telas", "caminhos": ["apps/web/src/pages", "apps/web"] },
+    { "nome": { "pt-BR": "Ordem de serviço", "en": "Work order screen" }, "grupo": "telas", "caminhos": ["apps/web/src/order"] },
+    { "nome": { "pt-BR": "Peças de interface", "en": "UI parts" }, "grupo": "telas", "caminhos": ["apps/web/src/ui"] },
+    { "nome": "API", "grupo": "servidor", "caminhos": ["apps/api"] },
+    { "nome": { "pt-BR": "Segurança", "en": "Security" }, "grupo": "servidor", "caminhos": ["apps/api/src/security"] },
+    { "nome": { "pt-BR": "Identidade e equipe", "en": "Identity and team" }, "grupo": "servidor", "caminhos": ["apps/api/src/modules/identity", "apps/api/src/modules/team"] },
+    { "nome": { "pt-BR": "Ordens de serviço", "en": "Work orders" }, "grupo": "regras", "caminhos": ["apps/api/src/modules/work-orders"] },
+    { "nome": { "pt-BR": "Orçamentos", "en": "Quotes" }, "grupo": "regras", "caminhos": ["apps/api/src/modules/quotes"] },
+    { "nome": { "pt-BR": "Clientes e aparelhos", "en": "Customers and devices" }, "grupo": "regras", "caminhos": ["apps/api/src/modules/customers", "apps/api/src/modules/devices"] },
+    { "nome": { "pt-BR": "Documentos e anexos", "en": "Documents and attachments" }, "grupo": "regras", "caminhos": ["apps/api/src/modules/documents", "apps/api/src/modules/attachments"] },
+    { "nome": { "pt-BR": "Portal e painel central", "en": "Portal and master panel" }, "grupo": "regras", "caminhos": ["apps/api/src/modules/portal", "apps/api/src/modules/master"] },
+    { "nome": { "pt-BR": "Regras puras", "en": "Pure rules" }, "grupo": "regras", "caminhos": ["packages/domain"] },
+    { "nome": { "pt-BR": "Banco de dados", "en": "Database" }, "grupo": "dados", "caminhos": ["packages/database", "infra"] },
+    { "nome": { "pt-BR": "Testes", "en": "Tests" }, "grupo": "testes", "caminhos": ["apps/api/tests", "apps/api/e2e", "packages/database/tests"] },
+    { "nome": { "pt-BR": "Instalador e ferramentas", "en": "Installer and tools" }, "grupo": "apoio", "caminhos": ["instalador", "scripts", "eslint.config.js"] }
+  ]
+}
